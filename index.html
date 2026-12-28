@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b3a4b" />
+    <meta name="description" content="קוביעולם — משחק קוביות תלת־ממדי מקורי בדפדפן" />
+    <meta property="og:title" content="KubiOlam" />
+    <meta property="og:image" content="/og.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <title>קוביעולם</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <div id="crosshair" hidden>+</div>
+    <div id="hud" hidden>
+      <div id="hotbar"></div>
+      <div id="status"></div>
+    </div>
+
+    <div id="touch" hidden>
+      <div id="stick-zone">
+        <div id="stick">
+          <div id="knob"></div>
+        </div>
+      </div>
+      <div id="look-zone"></div>
+      <button type="button" id="btn-pause-touch">השהיה</button>
+      <div id="touch-actions">
+        <button type="button" id="btn-jump">קפיצה</button>
+        <button type="button" id="btn-break">שבירה</button>
+        <button type="button" id="btn-place">הנחה</button>
+      </div>
+    </div>
+
+    <div id="start">
+      <div class="panel">
+        <div class="logo" aria-hidden="true"></div>
+        <h1>קוביעולם</h1>
+        <p class="tag">עולם קוביות תלת־ממדי מקורי — בנו, חפרו וטיילו בין גבעות, עצים ומים.</p>
+        <div class="actions">
+          <button type="button" id="btn-play">התחלת משחק</button>
+          <button type="button" id="btn-continue" hidden>המשך עולם שמור</button>
+          <button type="button" id="btn-new">עולם חדש</button>
+        </div>
+        <div class="controls">
+          <h2>במחשב</h2>
+          <ul>
+            <li><kbd>W A S D</kbd> תנועה</li>
+            <li>עכבר — מבט סביב (לחצו על המסך לנעילת הסמן)</li>
+            <li>לחיצה שמאלית — שבירת בלוק</li>
+            <li>לחיצה ימנית — הנחת בלוק</li>
+            <li><kbd>Space</kbd> קפיצה</li>
+            <li><kbd>1</kbd>–<kbd>9</kbd> או גלגלת העכבר — בחירת בלוק</li>
+            <li><kbd>Esc</kbd> שחרור העכבר / תפריט</li>
+          </ul>
+          <h2>בטלפון</h2>
+          <ul>
+            <li>ג׳ויסטיק משמאל — תנועה</li>
+            <li>גרירה מימין — מבט</li>
+            <li>כפתורי קפיצה, שבירה והנחה</li>
+            <li>לחיצה על סרגל הבלוקים לבחירה</li>
+          </ul>
+        </div>
+        <p class="note">העולם נשמר אוטומטית בדפדפן שלכם.</p>
+      </div>
+    </div>
+
+    <div id="pause" hidden>
+      <div class="panel small">
+        <h2>המשחק מושהה</h2>
+        <button type="button" id="btn-resume">המשך</button>
+        <button type="button" id="btn-menu">חזרה למסך הפתיחה</button>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

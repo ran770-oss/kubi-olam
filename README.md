@@ -1,3 +1,28 @@
-# New repo
+# קוביעולם (KubiOlam)
 
-This repo was created by a Cursor cloud agent.
+משחק קוביות תלת־ממדי מקורי שרץ בדפדפן. הקוד, הטקסטורות והשם מקוריים — בלי נכסים או קוד של Minecraft.
+
+## הרצה מקומית
+
+```bash
+npm install
+npm run dev
+```
+
+בנייה והגשה:
+
+```bash
+npm run build
+npm start
+```
+
+`npm start` מגיש את `dist` על `process.env.PORT` (ברירת מחדל 4173), כך ששירות Railway מהריפו עולה בלי הגדרות נוספות.
+
+- Build: `npm run build`
+- Start: `npm start`
+
+## בקרים
+
+מחשב: WASD לתנועה, עכבר למבט, לחיצה שמאלית לשבירה, ימנית להנחה, Space לקפיצה, 1–9 או גלגלת לבחירת בלוק.
+
+טלפון: ג׳ויסטיק משמאל, גרירה מימין למבט, כפתורי קפיצה / שבירה / הנחה, ולחיצה על סרגל הבלוקים.
