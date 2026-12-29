@@ -3,6 +3,13 @@ import { isLiquid, isSolid } from "./blocks.js";
 const WIDTH = 0.6;
 const HEIGHT = 1.75;
 const EYE = 1.62;
+const JUMP_SPEED = 8.6;
+const GRAVITY = -28;
+// Same gravity, so sqrt(3) launch speed reaches about 3x the normal jump height.
+const HIGH_JUMP_SPEED = JUMP_SPEED * Math.sqrt(3);
+const FLY_SPEED = 7.6;
+const FLY_VERTICAL = 7.4;
+const MAX_STEP = 0.4;
 
 export class Player {
   constructor(spawn) {
@@ -16,6 +23,7 @@ export class Player {
     this.pitch = 0;
     this.onGround = false;
     this.inWater = false;
+    this.flying = false;
   }
 
   eye() {
@@ -35,7 +43,9 @@ export class Player {
   }
 
   update(dt, input, world) {
-    const speed = this.inWater ? 3.2 : 5.6;
+    const flying = !!input.fly;
+    this.flying = flying;
+    const speed = flying ? (this.inWater ? 4.6 : FLY_SPEED) : this.inWater ? 3.2 : 5.6;
     const wishX = input.x;
     const wishZ = input.z;
     const sin = Math.sin(this.yaw);
@@ -49,14 +59,22 @@ export class Player {
     this.vz = az * scale * speed;
 
     this.inWater = isLiquid(world.getBlock(Math.floor(this.x), Math.floor(this.y + 0.4), Math.floor(this.z)));
-    const gravity = this.inWater ? -8 : -28;
-    this.vy += gravity * dt;
-    if (this.inWater) this.vy *= 0.86;
-    if (input.jump) {
-      if (this.onGround) this.vy = 8.6;
-      else if (this.inWater) this.vy = 3.4;
+    if (flying) {
+      let vertical = 0;
+      if (input.ascend) vertical += FLY_VERTICAL;
+      if (input.descend) vertical -= FLY_VERTICAL;
+      this.vy = vertical;
+    } else {
+      const gravity = this.inWater ? -8 : GRAVITY;
+      this.vy += gravity * dt;
+      if (this.inWater) this.vy *= 0.86;
+      if (input.highJump && this.onGround) this.vy = HIGH_JUMP_SPEED;
+      else if (input.jump) {
+        if (this.onGround) this.vy = JUMP_SPEED;
+        else if (this.inWater) this.vy = 3.4;
+      }
+      this.vy = Math.max(this.vy, this.inWater ? -6 : -40);
     }
-    this.vy = Math.max(this.vy, this.inWater ? -6 : -40);
 
     const wasGround = this.onGround;
     this.onGround = false;
@@ -66,7 +84,7 @@ export class Player {
     this.moveAxis(world, 0, 0, this.vz * dt);
     const moved = Math.hypot(this.x - beforeX, this.z - beforeZ);
     const wanted = Math.hypot(this.vx * dt, this.vz * dt);
-    if (wasGround && wanted > 0.001 && moved < wanted * 0.35) {
+    if (!flying && wasGround && wanted > 0.001 && moved < wanted * 0.35) {
       const blockedX = this.x;
       const blockedZ = this.z;
       this.y += 1.05;
@@ -81,7 +99,7 @@ export class Player {
         this.z = blockedZ;
       }
     }
-    this.moveAxis(world, 0, this.vy * dt, 0);
+    this.moveVertical(world, this.vy * dt);
 
     if (this.y < -8) {
       const spawn = world.findSpawn();
@@ -89,6 +107,20 @@ export class Player {
       this.y = spawn.y;
       this.z = spawn.z;
       this.vy = 0;
+    }
+  }
+
+  moveVertical(world, dy) {
+    if (dy === 0) {
+      this.moveAxis(world, 0, 0, 0);
+      return;
+    }
+    const steps = Math.max(1, Math.ceil(Math.abs(dy) / MAX_STEP));
+    const step = dy / steps;
+    for (let i = 0; i < steps; i++) {
+      const before = this.y;
+      this.moveAxis(world, 0, step, 0);
+      if (Math.abs(this.y - before) < Math.abs(step) * 0.5) break;
     }
   }
 

@@ -1,16 +1,25 @@
 import * as THREE from "three";
 import {
   AIR,
+  ASH,
+  BASALT,
   BEDROCK,
   BLOCKS,
+  CHEST,
   CHUNK,
   COBBLE,
   DIRT,
+  FROSTLEAF,
+  GIFT,
   GRASS,
   HEIGHT,
+  ICE,
+  LAVA,
   LEAVES,
+  REDROCK,
   SAND,
   SEA,
+  SNOW,
   STONE,
   WATER,
   WOOD,
@@ -52,12 +61,23 @@ export function packPos(x, y, z) {
 }
 
 export class World {
-  constructor(scene, atlasTexture, seed = 1337) {
+  constructor(scene, atlasTexture, seed = 1337, dimension = "meadow", photos = []) {
     this.scene = scene;
     this.seed = seed;
+    this.dimension = dimension;
+    this.photos = photos;
     this.chunks = new Map();
     this.edits = new Map();
+    this.openedGifts = new Set();
     this.atlas = atlasTexture;
+    this.photoMats = new Map();
+    for (const photo of photos) {
+      const texture = new THREE.CanvasTexture(photo.canvas);
+      texture.magFilter = THREE.NearestFilter;
+      texture.minFilter = THREE.NearestFilter;
+      texture.colorSpace = THREE.SRGBColorSpace;
+      this.photoMats.set(photo.id, new THREE.MeshLambertMaterial({ map: texture }));
+    }
     this.opaqueMat = new THREE.MeshLambertMaterial({ map: atlasTexture, vertexColors: true });
     this.cutoutMat = new THREE.MeshLambertMaterial({
       map: atlasTexture,
@@ -120,14 +140,21 @@ export class World {
   }
 
   heightAt(x, z) {
-    const n = fbm2(x * 0.018, z * 0.018, this.seed, 5);
-    const ridge = fbm2(x * 0.045, z * 0.045, this.seed + 19, 3);
+    const salt = this.dimension === "snow" ? 401 : this.dimension === "lava" ? 907 : 0;
+    const n = fbm2(x * 0.018, z * 0.018, this.seed + salt, 5);
+    const ridge = fbm2(x * 0.045, z * 0.045, this.seed + 19 + salt, 3);
+    if (this.dimension === "snow") {
+      return Math.max(3, Math.min(HEIGHT - 8, Math.floor(10 + n * 16 + ridge * 4)));
+    }
+    if (this.dimension === "lava") {
+      return Math.max(3, Math.min(HEIGHT - 8, Math.floor(7 + Math.pow(n, 1.05) * 18 + ridge * 8)));
+    }
     const hills = Math.pow(n, 1.15);
     return Math.max(2, Math.min(HEIGHT - 8, Math.floor(8 + hills * 22 + ridge * 6)));
   }
 
   generateChunk(cx, cz) {
-    const data = new Uint8Array(CHUNK * HEIGHT * CHUNK);
+    const data = new Uint16Array(CHUNK * HEIGHT * CHUNK);
     for (let lz = 0; lz < CHUNK; lz++) {
       for (let lx = 0; lx < CHUNK; lx++) {
         const x = cx * CHUNK + lx;
@@ -135,31 +162,41 @@ export class World {
         const h = this.heightAt(x, z);
         const beach = h <= SEA + 1;
         for (let y = 0; y < HEIGHT; y++) {
-          let id = AIR;
-          if (y === 0) id = BEDROCK;
-          else if (y > h) id = y <= SEA ? WATER : AIR;
-          else if (y === h) id = beach ? SAND : GRASS;
-          else if (y > h - 3) id = beach ? SAND : DIRT;
-          else {
-            const cave = valueNoise3(x * 0.08, y * 0.1, z * 0.08, this.seed + 7);
-            id = cave > 0.78 && y > 2 && y < h - 2 ? AIR : STONE;
-            if (id === STONE && rand2(x, z + y * 13, this.seed + 3) > 0.97) id = COBBLE;
-          }
-          data[localIndex(lx, y, lz)] = id;
+          data[localIndex(lx, y, lz)] = this.blockAt(x, y, z, h, beach);
         }
       }
     }
 
-    for (let lz = 2; lz < CHUNK - 2; lz++) {
-      for (let lx = 2; lx < CHUNK - 2; lx++) {
-        const x = cx * CHUNK + lx;
-        const z = cz * CHUNK + lz;
-        const h = this.heightAt(x, z);
-        if (h <= SEA + 1) continue;
-        if (rand2(x, z, this.seed + 91) < 0.975) continue;
-        this.plantTree(data, lx, h + 1, lz);
+    if (this.dimension !== "lava") {
+      for (let lz = 2; lz < CHUNK - 2; lz++) {
+        for (let lx = 2; lx < CHUNK - 2; lx++) {
+          const x = cx * CHUNK + lx;
+          const z = cz * CHUNK + lz;
+          const h = this.heightAt(x, z);
+          if (h <= SEA + 1) continue;
+          const chance = this.dimension === "snow" ? 0.985 : 0.975;
+          if (rand2(x, z, this.seed + 91) < chance) continue;
+          this.plantTree(data, lx, h + 1, lz, this.dimension === "snow" ? FROSTLEAF : LEAVES);
+        }
+      }
+    } else {
+      for (let lz = 1; lz < CHUNK - 1; lz++) {
+        for (let lx = 1; lx < CHUNK - 1; lx++) {
+          const x = cx * CHUNK + lx;
+          const z = cz * CHUNK + lz;
+          const h = this.heightAt(x, z);
+          if (h <= SEA + 2) continue;
+          if (rand2(x, z, this.seed + 55) < 0.992) continue;
+          const tall = 3 + ((lx + lz) % 3);
+          for (let i = 1; i <= tall; i++) {
+            const y = h + i;
+            if (y < HEIGHT) data[localIndex(lx, y, lz)] = BASALT;
+          }
+        }
       }
     }
+
+    this.plantGifts(data, cx, cz);
 
     for (const [key, id] of this.edits) {
       const [x, y, z] = key.split(",").map(Number);
@@ -171,7 +208,61 @@ export class World {
     return data;
   }
 
-  plantTree(data, lx, baseY, lz) {
+  blockAt(x, y, z, h, beach) {
+    if (y === 0) return BEDROCK;
+    const caveSeed = this.seed + (this.dimension === "lava" ? 70 : this.dimension === "snow" ? 40 : 7);
+    if (y > h) {
+      if (y > SEA) return AIR;
+      if (this.dimension === "snow") return y === SEA ? ICE : WATER;
+      if (this.dimension === "lava") return LAVA;
+      return WATER;
+    }
+    if (this.dimension === "snow") {
+      if (y === h) return beach ? ICE : SNOW;
+      if (y > h - 3) return DIRT;
+    } else if (this.dimension === "lava") {
+      if (y === h) return beach ? ASH : REDROCK;
+      if (y > h - 3) return ASH;
+    } else {
+      if (y === h) return beach ? SAND : GRASS;
+      if (y > h - 3) return beach ? SAND : DIRT;
+    }
+    const cave = valueNoise3(x * 0.08, y * 0.1, z * 0.08, caveSeed);
+    const rock = this.dimension === "lava" ? BASALT : STONE;
+    let id = cave > 0.78 && y > 2 && y < h - 2 ? AIR : rock;
+    if (id === STONE && rand2(x, z + y * 13, this.seed + 3) > 0.97) id = COBBLE;
+    return id;
+  }
+
+  plantGifts(data, cx, cz) {
+    const rate = this.dimension === "meadow" ? 0.965 : 0.982;
+    for (let lz = 1; lz < CHUNK - 1; lz++) {
+      for (let lx = 1; lx < CHUNK - 1; lx++) {
+        const x = cx * CHUNK + lx;
+        const z = cz * CHUNK + lz;
+        const h = this.heightAt(x, z);
+        const giftY = h + 1;
+        const giftKey = `${x},${giftY},${z}`;
+        if (h > SEA + 1 && giftY < HEIGHT - 1 && !this.openedGifts.has(giftKey) && rand2(x, z, this.seed + 140) > rate) {
+          const idx = localIndex(lx, giftY, lz);
+          if (data[idx] === AIR) data[idx] = GIFT;
+        }
+        if (rand2(x, z, this.seed + 211) < 0.992) continue;
+        for (let y = 4; y < h - 3; y++) {
+          const key = `${x},${y},${z}`;
+          if (this.openedGifts.has(key)) continue;
+          const idx = localIndex(lx, y, lz);
+          const below = localIndex(lx, y - 1, lz);
+          if (data[idx] === AIR && data[below] !== AIR && isSolid(data[below])) {
+            data[idx] = CHEST;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  plantTree(data, lx, baseY, lz, leaf = LEAVES) {
     const trunk = 4 + ((lx + lz) % 3);
     for (let i = 0; i < trunk; i++) {
       const y = baseY + i;
@@ -191,7 +282,7 @@ export class World {
           const z = lz + dz;
           if (x < 0 || z < 0 || x >= CHUNK || z >= CHUNK) continue;
           const idx = localIndex(x, y, z);
-          if (data[idx] === AIR) data[idx] = LEAVES;
+          if (data[idx] === AIR) data[idx] = leaf;
         }
       }
     }
@@ -258,6 +349,7 @@ export class World {
       glass: createBucket(),
       water: createBucket(),
     };
+    const photoBuckets = new Map();
 
     for (let y = 0; y < HEIGHT; y++) {
       for (let lz = 0; lz < CHUNK; lz++) {
@@ -267,7 +359,12 @@ export class World {
           const wx = chunk.cx * CHUNK + lx;
           const wz = chunk.cz * CHUNK + lz;
           const def = BLOCKS[id];
-          const bucket = def.liquid ? buckets.water : def.glass ? buckets.glass : def.cutout ? buckets.cutout : buckets.opaque;
+          if (!def) continue;
+          let bucket = def.liquid ? buckets.water : def.glass ? buckets.glass : def.cutout ? buckets.cutout : buckets.opaque;
+          if (def.photo) {
+            if (!photoBuckets.has(id)) photoBuckets.set(id, createBucket());
+            bucket = photoBuckets.get(id);
+          }
           for (let f = 0; f < 6; f++) {
             const face = FACES[f];
             const nx = wx + face.dir[0];
@@ -275,7 +372,8 @@ export class World {
             const nz = wz + face.dir[2];
             const neighbor = this.getBlock(nx, ny, nz);
             if (!this.faceVisible(id, neighbor)) continue;
-            pushFace(bucket, wx, y, wz, face, tileFor(id, f), def.liquid && f === 2 ? 0.12 : 0);
+            if (def.photo) pushPhotoFace(bucket, wx, y, wz, face);
+            else pushFace(bucket, wx, y, wz, face, tileFor(id, f), def.liquid && f === 2 ? 0.12 : 0);
           }
         }
       }
@@ -285,6 +383,10 @@ export class World {
     this.addMesh(chunk, buckets.cutout, this.cutoutMat);
     this.addMesh(chunk, buckets.glass, this.glassMat);
     this.addMesh(chunk, buckets.water, this.waterMat);
+    for (const [id, bucket] of photoBuckets) {
+      const mat = this.photoMats.get(id);
+      if (mat) this.addMesh(chunk, bucket, mat);
+    }
     chunk.dirty = false;
   }
 
@@ -350,6 +452,28 @@ export class World {
   loadEdits(entries) {
     this.edits = new Map(entries || []);
   }
+
+  loadOpened(entries) {
+    this.openedGifts = new Set(entries || []);
+  }
+}
+
+function pushPhotoFace(bucket, x, y, z, face) {
+  const uvs = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  const base = bucket.positions.length / 3;
+  for (let i = 0; i < 4; i++) {
+    const c = face.corners[i];
+    bucket.positions.push(x + c[0], y + c[1], z + c[2]);
+    bucket.normals.push(face.dir[0], face.dir[1], face.dir[2]);
+    bucket.uvs.push(uvs[i][0], uvs[i][1]);
+    bucket.colors.push(face.shade, face.shade, face.shade);
+  }
+  bucket.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
 function createBucket() {

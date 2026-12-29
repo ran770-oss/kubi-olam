@@ -50,6 +50,84 @@ body {
   z-index: 8;
 }
 
+#token-count,
+#hud-menu,
+#toast {
+  pointer-events: auto;
+}
+
+#token-count {
+  position: absolute;
+  top: max(46px, calc(env(safe-area-inset-top) + 34px));
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(12, 22, 28, 0.45);
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 14px;
+}
+
+#hud-menu {
+  position: absolute;
+  top: max(48px, calc(env(safe-area-inset-top) + 40px));
+  left: 12px;
+  display: flex;
+  gap: 6px;
+}
+
+#hud-menu button,
+#btn-inventory-touch,
+#btn-collection-touch {
+  padding: 8px 10px;
+  font-size: 14px;
+  background: rgba(16, 32, 42, 0.7);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+#toast {
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  background: rgba(12, 22, 28, 0.8);
+  padding: 8px 14px;
+  border-radius: 12px;
+  max-width: min(420px, calc(100vw - 24px));
+  text-align: center;
+}
+
+#overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 16, 22, 0.55);
+  z-index: 12;
+  padding: 18px;
+}
+
+.inv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.inv-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: #243844;
+  font-size: 13px;
+}
+
+.inv-item img {
+  width: 36px;
+  height: 36px;
+  image-rendering: pixelated;
+}
+
 #hotbar {
   position: absolute;
   left: 50%;
@@ -132,12 +210,21 @@ body {
 
 .panel {
   width: min(560px, 100%);
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
   background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 20px;
   padding: 24px 22px 18px;
   box-shadow: var(--shadow);
   text-align: center;
+}
+
+.pause-help {
+  margin: 0 0 14px;
+  line-height: 1.5;
+  color: #e7e0d2;
+  font-size: 14px;
 }
 
 .panel.small {
@@ -245,6 +332,8 @@ kbd {
 #stick-zone,
 #look-zone,
 #touch-actions,
+#touch-fly,
+#btn-fly,
 #stick {
   pointer-events: auto;
 }
@@ -297,20 +386,70 @@ kbd {
 }
 
 #touch-actions button,
+#touch-fly button,
+#btn-fly,
 #btn-pause-touch {
-  width: 84px;
-  height: 52px;
+  width: 108px;
+  height: 46px;
+  padding: 6px 8px;
+  font-size: 15px;
   background: rgba(16, 32, 42, 0.7);
   border: 2px solid rgba(255, 255, 255, 0.25);
 }
 
-#btn-pause-touch {
+#btn-pause-touch,
+#btn-fly,
+#btn-inventory-touch,
+#btn-collection-touch {
+  pointer-events: auto;
+}
+
+#btn-pause-touch,
+#btn-fly {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));
-  left: 12px;
   width: auto;
+  min-width: 84px;
   padding: 8px 12px;
   height: auto;
+}
+
+#btn-pause-touch {
+  left: 12px;
+}
+
+#btn-fly {
+  right: 12px;
+}
+
+#btn-inventory-touch,
+#btn-collection-touch {
+  position: absolute;
+  top: max(52px, calc(env(safe-area-inset-top) + 44px));
+  width: auto;
+  height: auto;
+}
+
+#btn-inventory-touch {
+  left: 12px;
+}
+
+#btn-collection-touch {
+  left: 78px;
+}
+
+#btn-fly.active {
+  background: #2c6a3a;
+  border-color: var(--accent-2);
+}
+
+#touch-fly {
+  position: absolute;
+  right: 128px;
+  bottom: 108px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 @media (max-width: 720px) {
@@ -325,5 +464,20 @@ kbd {
     bottom: max(10px, env(safe-area-inset-bottom));
     gap: 3px;
     padding: 5px;
+  }
+  #touch-actions {
+    right: 10px;
+    bottom: 96px;
+    gap: 8px;
+  }
+  #touch-actions button,
+  #touch-fly button {
+    width: 96px;
+    height: 42px;
+    font-size: 14px;
+  }
+  #touch-fly {
+    right: 114px;
+    bottom: 96px;
   }
 }

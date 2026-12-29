@@ -1,5 +1,5 @@
 const TILE = 16;
-const COLS = 4;
+const COLS = 8;
 const ROWS = 4;
 
 function mulberry32(seed) {
@@ -138,6 +138,94 @@ function drawCobble(ctx, ox, oy, rand) {
   }
 }
 
+function drawSnowTop(ctx, ox, oy, rand) {
+  fillNoise(ctx, ox, oy, rand, ["#f4f7fb", "#e7eef6", "#ffffff", "#d9e4f0"]);
+}
+
+function drawSnowSide(ctx, ox, oy, rand) {
+  fillNoise(ctx, ox, oy, rand, ["#8a5a32", "#7a4d2b", "#9a6840"]);
+  for (let y = 0; y < 5; y++) {
+    for (let x = 0; x < TILE; x++) {
+      if (y < 4 || rand() > 0.4) put(ctx, ox, oy, x, y, rand() > 0.5 ? "#f4f7fb" : "#e7eef6");
+    }
+  }
+}
+
+function drawIce(ctx, ox, oy, rand) {
+  fillNoise(ctx, ox, oy, rand, ["#b9e4f5", "#9fd4ee", "#d7f3fb", "#8ec8e6"]);
+  for (let i = 0; i < 8; i++) put(ctx, ox, oy, (rand() * TILE) | 0, (rand() * TILE) | 0, "#ffffff");
+}
+
+function drawLava(ctx, ox, oy, rand) {
+  fillNoise(ctx, ox, oy, rand, ["#d4521a", "#f07820", "#a83210", "#ffb040", "#8c220c"]);
+}
+
+function drawRedrock(ctx, ox, oy, rand) {
+  fillNoise(ctx, ox, oy, rand, ["#8a3a2a", "#a34832", "#6e2c22", "#b85a40", "#5a241c"]);
+}
+
+function drawAsh(ctx, ox, oy, rand) {
+  fillNoise(ctx, ox, oy, rand, ["#4a403c", "#3a3330", "#5c524c", "#2c2826"]);
+}
+
+function drawBasalt(ctx, ox, oy, rand) {
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const band = x % 4 === 0 ? "#2a2428" : "#3c3438";
+      put(ctx, ox, oy, x, y, rand() > 0.88 ? "#52484c" : band);
+    }
+  }
+}
+
+function drawPortalFrame(ctx, ox, oy, rand) {
+  fillNoise(ctx, ox, oy, rand, ["#3d6d78", "#2f5864", "#4e8490", "#244850"]);
+  for (let i = 0; i < TILE; i++) {
+    put(ctx, ox, oy, i, 0, "#d7c27a");
+    put(ctx, ox, oy, i, TILE - 1, "#d7c27a");
+    put(ctx, ox, oy, 0, i, "#d7c27a");
+    put(ctx, ox, oy, TILE - 1, i, "#d7c27a");
+  }
+}
+
+function drawPortal(ctx, ox, oy, rand) {
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const swirl = (x * 3 + y * 5) % 7;
+      const c = swirl < 2 ? "rgba(120, 240, 220, 0.82)" : swirl < 4 ? "rgba(70, 190, 210, 0.7)" : "rgba(240, 210, 120, 0.62)";
+      put(ctx, ox, oy, x, y, rand() > 0.92 ? "rgba(255,255,255,0.8)" : c);
+    }
+  }
+}
+
+function drawGift(ctx, ox, oy) {
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const ribbon = x === 7 || x === 8 || y === 7 || y === 8;
+      put(ctx, ox, oy, x, y, ribbon ? "#f2d36b" : "#c4453c");
+    }
+  }
+}
+
+function drawChest(ctx, ox, oy) {
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const band = y === 7 || y === 8;
+      const edge = x === 0 || y === 0 || x === TILE - 1 || y === TILE - 1;
+      put(ctx, ox, oy, x, y, band ? "#e0b15a" : edge ? "#6a4420" : "#8a5a28");
+    }
+  }
+}
+
+function drawFrostLeaves(ctx, ox, oy, rand) {
+  ctx.clearRect(ox, oy, TILE, TILE);
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      if (rand() < 0.2) continue;
+      put(ctx, ox, oy, x, y, rand() > 0.5 ? "#d7eef6" : "#9ec9d8");
+    }
+  }
+}
+
 const DRAWERS = [
   drawGrassTop,
   drawGrassSide,
@@ -152,6 +240,21 @@ const DRAWERS = [
   drawWater,
   drawBedrock,
   drawCobble,
+  () => {},
+  () => {},
+  () => {},
+  drawSnowTop,
+  drawSnowSide,
+  drawIce,
+  drawLava,
+  drawRedrock,
+  drawAsh,
+  drawBasalt,
+  drawPortalFrame,
+  drawPortal,
+  drawGift,
+  drawChest,
+  drawFrostLeaves,
 ];
 
 export function createAtlasCanvas() {

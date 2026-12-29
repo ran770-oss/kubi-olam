@@ -1,9 +1,46 @@
 import * as THREE from "three";
-import { AIR, BEDROCK, BLOCKS, HOTBAR, WATER, isSolid, tileFor } from "./blocks.js";
+import {
+  AIR,
+  BEDROCK,
+  BLOCKS,
+  CHEST,
+  GIFT,
+  GLASS,
+  HOTBAR,
+  ICE,
+  KEY,
+  LAVA,
+  PLACEABLE,
+  PORTAL,
+  PORTAL_FRAME,
+  REDROCK,
+  WATER,
+  isSolid,
+  tileFor,
+} from "./blocks.js";
+import {
+  CHARACTERS,
+  beep,
+  burst,
+  characterSpot,
+  makeCharacterMesh,
+  makeTokenMesh,
+  tokenSpots,
+  tokenValue,
+  wanderStep,
+} from "./collect.js";
 import { Player, raycast } from "./player.js";
+import { loadPhotoBlocks } from "./photos.js";
+import { buildReturnPortal, fillPortal, findFrame, portalAt } from "./portals.js";
 import { clearWorld, loadWorld, saveWorld } from "./save.js";
 import { createAtlasCanvas, drawHotbarIcon } from "./textures.js";
 import { World } from "./world.js";
+
+const WORLD_INFO = {
+  meadow: { name: "עולם הדשא", next: "snow" },
+  snow: { name: "עולם השלג", next: "lava" },
+  lava: { name: "עולם הלבה", next: "meadow" },
+};
 
 const canvas = document.getElementById("game");
 const startEl = document.getElementById("start");
@@ -13,10 +50,12 @@ const hotbarEl = document.getElementById("hotbar");
 const statusEl = document.getElementById("status");
 const crosshairEl = document.getElementById("crosshair");
 const touchEl = document.getElementById("touch");
+const touchFlyEl = document.getElementById("touch-fly");
+const flyBtn = document.getElementById("btn-fly");
 const continueBtn = document.getElementById("btn-continue");
 
 const keys = new Set();
-const input = { x: 0, z: 0, jump: false };
+const input = { x: 0, z: 0, jump: false, fly: false, ascend: false, descend: false, highJump: false };
 const look = { dragging: false, lastX: 0, lastY: 0 };
 const stick = { active: false, id: null, cx: 0, cy: 0, dx: 0, dy: 0 };
 
@@ -43,7 +82,22 @@ let breakHeld = false;
 let placeHeld = false;
 let pendingBreak = false;
 let pendingPlace = false;
+let pendingHighJump = false;
 let actionCooldown = 0;
+let lastSpaceTap = 0;
+let ascendTouch = false;
+let descendTouch = false;
+let hotbar = HOTBAR.slice();
+let photos = [];
+let saveState = null;
+let currentWorldId = "meadow";
+let portalCooldown = 0;
+let tokenMeshes = [];
+let characterActors = [];
+let overlay = null;
+let placingCharacter = null;
+let toastTimer = 0;
+let lastCollectChunk = "";
 
 function isTouchDevice() {
   return window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
@@ -51,14 +105,14 @@ function isTouchDevice() {
 
 function setupHotbar() {
   hotbarEl.innerHTML = "";
-  HOTBAR.forEach((id, i) => {
+  hotbar.forEach((id, i) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "slot" + (i === selected ? " active" : "");
     btn.title = BLOCKS[id].name;
     const img = document.createElement("img");
     img.alt = BLOCKS[id].name;
-    img.src = drawHotbarIcon(tileFor(id, 2));
+    img.src = iconFor(id);
     const num = document.createElement("span");
     num.textContent = String(i + 1);
     btn.append(img, num);
@@ -72,9 +126,61 @@ function setupHotbar() {
 }
 
 function selectSlot(i) {
-  selected = (i + HOTBAR.length) % HOTBAR.length;
+  selected = (i + hotbar.length) % hotbar.length;
   [...hotbarEl.children].forEach((el, idx) => el.classList.toggle("active", idx === selected));
-  statusEl.textContent = BLOCKS[HOTBAR[selected]].name;
+  refreshStatus();
+}
+
+function iconFor(id) {
+  const photo = photos.find((item) => item.id === id);
+  if (photo) return photo.icon;
+  if (id === KEY) return keyIcon();
+  return drawHotbarIcon(tileFor(id, 2));
+}
+
+function keyIcon() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 32;
+  canvas.height = 32;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#d7c27a";
+  ctx.fillRect(6, 12, 18, 6);
+  ctx.fillRect(18, 8, 8, 14);
+  ctx.fillStyle = "#1b3a4b";
+  ctx.fillRect(21, 12, 3, 3);
+  return canvas.toDataURL();
+}
+
+function refreshStatus() {
+  const name = BLOCKS[hotbar[selected]]?.name || "";
+  const worldName = WORLD_INFO[currentWorldId]?.name || "";
+  const fly = player?.flying ? " · תעופה" : "";
+  statusEl.textContent = `${worldName} · ${name}${fly}`;
+  const tokenEl = document.getElementById("token-count");
+  if (tokenEl) tokenEl.textContent = `טוקנים: ${saveState?.tokens || 0}`;
+}
+
+function syncFlightUi() {
+  const flying = !!player?.flying;
+  if (touchFlyEl) touchFlyEl.hidden = !flying || !touchMode;
+  if (flyBtn) {
+    flyBtn.classList.toggle("active", flying);
+    flyBtn.setAttribute("aria-pressed", flying ? "true" : "false");
+  }
+  refreshStatus();
+}
+
+function setFlying(on) {
+  if (!player) return;
+  player.flying = !!on;
+  player.vy = 0;
+  input.fly = player.flying;
+  syncFlightUi();
+}
+
+function toggleFlight() {
+  if (!playing || paused || !player) return;
+  setFlying(!player.flying);
 }
 
 function initThree() {
@@ -114,14 +220,16 @@ function applyDayNight(dt) {
   const sunX = Math.cos(angle);
   sun.position.set(sunX * 60, Math.max(8, sunY * 70), 24);
   const day = THREE.MathUtils.clamp(sunY * 0.7 + 0.35, 0.08, 1);
-  const sky = new THREE.Color().setHSL(0.58, 0.45, 0.18 + day * 0.42);
-  if (sunY < 0.15) sky.lerp(new THREE.Color(0xf0a36a), THREE.MathUtils.clamp(0.15 - sunY, 0, 0.35));
-  if (sunY < -0.05) sky.set(0x0b1424);
+  let sky = new THREE.Color().setHSL(0.58, 0.45, 0.18 + day * 0.42);
+  if (currentWorldId === "snow") sky = new THREE.Color().setHSL(0.55, 0.25, 0.55 + day * 0.25);
+  if (currentWorldId === "lava") sky = new THREE.Color().setHSL(0.02, 0.55, 0.08 + day * 0.12);
+  if (currentWorldId === "meadow" && sunY < 0.15) sky.lerp(new THREE.Color(0xf0a36a), THREE.MathUtils.clamp(0.15 - sunY, 0, 0.35));
+  if (sunY < -0.05 && currentWorldId !== "lava") sky.set(currentWorldId === "snow" ? 0x152033 : 0x0b1424);
   scene.background = sky;
   scene.fog.color.copy(sky);
-  sun.intensity = 0.15 + day * 0.95;
+  sun.intensity = currentWorldId === "lava" ? 0.35 + day * 0.4 : 0.15 + day * 0.95;
   hemi.intensity = 0.25 + day * 0.7;
-  ambient.intensity = 0.08 + day * 0.16;
+  ambient.intensity = currentWorldId === "lava" ? 0.22 : 0.08 + day * 0.16;
 }
 
 async function startGame({ fresh }) {
@@ -134,53 +242,116 @@ async function startGame({ fresh }) {
   crosshairEl.hidden = false;
   touchMode = isTouchDevice();
   touchEl.hidden = !touchMode;
+  const hudMenu = document.getElementById("hud-menu");
+  if (hudMenu) hudMenu.hidden = touchMode;
+  lastCollectChunk = "";
+  portalCooldown = 0;
 
-  if (world) {
-    for (const chunk of world.chunks.values()) world.disposeChunk(chunk);
-    world.chunks.clear();
-  }
+  clearActors();
+  disposeWorld();
 
-  let seed = (Math.random() * 1e9) | 0;
-  let savedPlayer = null;
-  const atlas = createAtlasCanvas();
-  const texture = new THREE.CanvasTexture(atlas);
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  world = new World(scene, texture, seed);
-
-  if (!fresh) {
-    const saved = savedSnapshot || (await loadWorld());
-    if (saved?.seed) {
-      seed = saved.seed;
-      world.seed = seed;
-      world.loadEdits(saved.edits);
-      savedPlayer = saved.player || null;
-    }
-  } else {
+  if (fresh) {
     await clearWorld();
     savedSnapshot = null;
+    saveState = freshState((Math.random() * 1e9) | 0);
+  } else {
+    saveState = migrateSave(savedSnapshot || (await loadWorld()) || freshState((Math.random() * 1e9) | 0));
   }
 
-  world.updateAround(0, 0);
+  currentWorldId = saveState.currentWorld || "meadow";
+  hotbar = (saveState.hotbar || HOTBAR).slice();
+  selected = saveState.selected || 0;
+  setupHotbar();
+  loadDimension(currentWorldId);
+  const savedPlayer = saveState.player;
+  world.updateAround(savedPlayer?.x || 0, savedPlayer?.z || 0);
   const spawn = world.findSpawn();
-  player = new Player(savedPlayer || spawn);
+  player = new Player(savedPlayer?.world === currentWorldId || !savedPlayer?.world ? savedPlayer || spawn : spawn);
   if (savedPlayer) {
     player.yaw = savedPlayer.yaw || 0;
     player.pitch = savedPlayer.pitch || 0;
   }
   world.updateAround(player.x, player.z);
+  setFlying(false);
   selectSlot(selected);
+  refreshCollectibles();
   lastTime = performance.now();
   if (!touchMode) canvas.requestPointerLock?.();
   requestAnimationFrame(loop);
 }
 
-function currentSave() {
+function freshState(seed) {
   return {
-    ...world.serialize(),
-    player: { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch },
+    version: 2,
+    seed,
+    currentWorld: "meadow",
+    worlds: {},
+    player: null,
+    tokens: 0,
+    characters: [],
+    frames: 16,
+    keys: 1,
+    hotbar: HOTBAR.slice(),
+    selected: 0,
   };
+}
+
+function migrateSave(saved) {
+  if (saved?.version === 2) {
+    saved.worlds ||= {};
+    saved.characters ||= [];
+    saved.tokens ||= 0;
+    saved.frames ??= 16;
+    saved.keys ??= 1;
+    return saved;
+  }
+  const state = freshState(saved?.seed || ((Math.random() * 1e9) | 0));
+  if (saved?.seed) {
+    state.worlds.meadow = { edits: saved.edits || [], takenTokens: [], openedGifts: [], placed: [], portals: [] };
+    state.player = saved.player ? { ...saved.player, world: "meadow" } : null;
+  }
+  return state;
+}
+
+function worldSlice(id) {
+  saveState.worlds[id] ||= { edits: [], takenTokens: [], openedGifts: [], placed: [], portals: [] };
+  return saveState.worlds[id];
+}
+
+function disposeWorld() {
+  if (!world) return;
+  for (const chunk of world.chunks.values()) world.disposeChunk(chunk);
+  world.chunks.clear();
+}
+
+function loadDimension(id) {
+  currentWorldId = id;
+  const atlas = createAtlasCanvas();
+  const texture = new THREE.CanvasTexture(atlas);
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  world = new World(scene, texture, saveState.seed, id, photos);
+  const slice = worldSlice(id);
+  world.loadEdits(slice.edits);
+  world.loadOpened(slice.openedGifts);
+}
+
+function stashWorld() {
+  if (!world || !saveState) return;
+  const slice = worldSlice(currentWorldId);
+  slice.edits = [...world.edits.entries()];
+  slice.openedGifts = [...world.openedGifts];
+  slice.placed = characterActors.filter((actor) => !actor.wild).map((actor) => ({ id: actor.id, x: actor.x, y: actor.y, z: actor.z }));
+  saveState.currentWorld = currentWorldId;
+  saveState.hotbar = hotbar.slice();
+  saveState.selected = selected;
+  if (player) saveState.player = { world: currentWorldId, x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
+}
+
+function currentSave() {
+  stashWorld();
+  return saveState;
 }
 
 async function persist() {
@@ -191,7 +362,7 @@ async function persist() {
 
 function loop(now) {
   if (!playing) return;
-  const dt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000 || 0.016));
   lastTime = now;
   if (!paused) {
     applyDayNight(dt);
@@ -200,6 +371,13 @@ function loop(now) {
     world.updateAround(player.x, player.z);
     updateCamera();
     updateTarget(dt);
+    updateCollectibles(dt);
+    maybeTravel(dt);
+    const chunkKey = `${Math.floor(player.x / 16)},${Math.floor(player.z / 16)},${currentWorldId}`;
+    if (chunkKey !== lastCollectChunk) {
+      lastCollectChunk = chunkKey;
+      refreshCollectibles();
+    }
     saveTimer += dt;
     if (saveTimer > 4) {
       saveTimer = 0;
@@ -223,7 +401,14 @@ function updateInput() {
   }
   input.x = THREE.MathUtils.clamp(x, -1, 1);
   input.z = THREE.MathUtils.clamp(z, -1, 1);
-  input.jump = keys.has("Space") || input.jumpTouch;
+  const flying = !!player?.flying;
+  input.fly = flying;
+  const up = keys.has("Space") || input.jumpTouch || ascendTouch;
+  input.jump = !flying && up;
+  input.ascend = flying && up;
+  input.descend = flying && (keys.has("ShiftLeft") || keys.has("ShiftRight") || keys.has("KeyC") || descendTouch);
+  input.highJump = pendingHighJump && !flying;
+  pendingHighJump = false;
 }
 
 function updateCamera() {
@@ -245,21 +430,37 @@ function updateTarget(dt) {
   }
   if (actionCooldown > 0) return;
   if ((breakHeld || pendingBreak) && hit && hit.id !== BEDROCK) {
+    if (hit.id === GIFT || hit.id === CHEST) world.openedGifts.add(`${hit.x},${hit.y},${hit.z}`);
+    if (hit.id === PORTAL_FRAME) removePortalAt(hit.x, hit.y, hit.z);
     world.setBlock(hit.x, hit.y, hit.z, AIR);
     pendingBreak = false;
     actionCooldown = touchMode ? 0.18 : 0.12;
     persist();
-  } else if ((placeHeld || pendingPlace) && hit) {
+  } else if (placeHeld || pendingPlace) {
     pendingPlace = false;
-    const id = HOTBAR[selected];
-    const tx = hit.nx;
-    const ty = hit.ny;
-    const tz = hit.nz;
-    const current = world.getBlock(tx, ty, tz);
-    if ((current === AIR || current === WATER) && !player.intersectsBlock(tx, ty, tz) && isSolid(id)) {
-      world.setBlock(tx, ty, tz, id);
-      actionCooldown = touchMode ? 0.18 : 0.12;
-      persist();
+    if (hit && (hit.id === GIFT || hit.id === CHEST)) {
+      openGift(hit);
+    } else if (hit && placingCharacter) {
+      placeCharacter(hit);
+    } else if (tryActivateAlongLook() || (hit && tryActivatePortal(hit))) {
+      actionCooldown = 0.3;
+    } else if (hit) {
+      const id = hotbar[selected];
+      const tx = hit.nx;
+      const ty = hit.ny;
+      const tz = hit.nz;
+      const current = world.getBlock(tx, ty, tz);
+      if (id !== KEY && (current === AIR || current === WATER || current === LAVA) && !player.intersectsBlock(tx, ty, tz) && isSolid(id)) {
+        if (id === PORTAL_FRAME && saveState.frames <= 0) showToast("אין מסגרות שער. אפשר ליצור במלאי.");
+        else {
+          world.setBlock(tx, ty, tz, id);
+          if (id === PORTAL_FRAME) saveState.frames -= 1;
+          const photo = photos.find((item) => item.id === id);
+          if (photo && !saveState.characters.includes(photo.key)) saveState.characters.push(photo.key);
+          actionCooldown = touchMode ? 0.18 : 0.12;
+          persist();
+        }
+      }
     }
   }
 }
@@ -273,6 +474,9 @@ function lookBy(dx, dy) {
 function showPause() {
   if (!playing) return;
   paused = true;
+  input.jumpTouch = false;
+  ascendTouch = false;
+  descendTouch = false;
   pauseEl.hidden = false;
   persist();
 }
@@ -291,6 +495,9 @@ function backToMenu() {
   hudEl.hidden = true;
   crosshairEl.hidden = true;
   touchEl.hidden = true;
+  if (touchFlyEl) touchFlyEl.hidden = true;
+  ascendTouch = false;
+  descendTouch = false;
   startEl.hidden = false;
   continueBtn.hidden = !savedSnapshot;
   document.exitPointerLock?.();
@@ -299,15 +506,30 @@ function backToMenu() {
 function bindDesktop() {
   window.addEventListener("keydown", (e) => {
     if (!playing) return;
+    if (e.code === "Space" || e.code === "KeyF" || e.code === "KeyQ") e.preventDefault();
     keys.add(e.code);
     if (e.code === "Escape") {
       if (paused) resumeGame();
       else showPause();
     }
+    if (!paused && !e.repeat && e.code === "Space") {
+      const now = performance.now();
+      if (now - lastSpaceTap < 320) {
+        toggleFlight();
+        lastSpaceTap = 0;
+      } else {
+        lastSpaceTap = now;
+      }
+    }
+    if (!paused && !e.repeat && e.code === "KeyF") toggleFlight();
+    if (!paused && !e.repeat && e.code === "KeyQ") pendingHighJump = true;
     if (e.code.startsWith("Digit")) {
       const n = Number(e.code.slice(5));
-      if (n >= 1 && n <= HOTBAR.length) selectSlot(n - 1);
+      if (n >= 1 && n <= hotbar.length) selectSlot(n - 1);
     }
+    if (!paused && !e.repeat && e.code === "KeyE") openOverlay("inventory");
+    if (!paused && !e.repeat && e.code === "KeyB") openOverlay("collection");
+    if (!paused && !e.repeat && e.code === "KeyM") openOverlay("worlds");
   });
   window.addEventListener("keyup", (e) => keys.delete(e.code));
   window.addEventListener("wheel", (e) => {
@@ -415,9 +637,11 @@ function bindTouch() {
     e.preventDefault();
     input.jumpTouch = true;
   });
-  jumpBtn.addEventListener("pointerup", () => {
+  const endJump = () => {
     input.jumpTouch = false;
-  });
+  };
+  jumpBtn.addEventListener("pointerup", endJump);
+  jumpBtn.addEventListener("pointercancel", endJump);
   breakBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     breakHeld = true;
@@ -438,6 +662,32 @@ function bindTouch() {
     e.preventDefault();
     showPause();
   });
+
+  flyBtn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    toggleFlight();
+  });
+  document.getElementById("btn-highjump").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    if (!player?.flying) pendingHighJump = true;
+  });
+
+  const holdButton = (id, setHeld) => {
+    const btn = document.getElementById(id);
+    btn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      setHeld(true);
+    });
+    const release = () => setHeld(false);
+    btn.addEventListener("pointerup", release);
+    btn.addEventListener("pointercancel", release);
+  };
+  holdButton("btn-up", (held) => {
+    ascendTouch = held;
+  });
+  holdButton("btn-down", (held) => {
+    descendTouch = held;
+  });
 }
 
 function bindUi() {
@@ -446,6 +696,18 @@ function bindUi() {
   document.getElementById("btn-new").addEventListener("click", () => startGame({ fresh: true }));
   document.getElementById("btn-resume").addEventListener("click", resumeGame);
   document.getElementById("btn-menu").addEventListener("click", backToMenu);
+  document.getElementById("btn-inventory").addEventListener("click", () => openOverlay("inventory"));
+  document.getElementById("btn-collection").addEventListener("click", () => openOverlay("collection"));
+  document.getElementById("btn-worlds").addEventListener("click", () => openOverlay("worlds"));
+  document.getElementById("btn-close-overlay").addEventListener("click", closeOverlay);
+  document.getElementById("btn-inventory-touch").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    openOverlay("inventory");
+  });
+  document.getElementById("btn-collection-touch").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    openOverlay("collection");
+  });
   window.addEventListener("resize", () => {
     if (!renderer) return;
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -455,12 +717,338 @@ function bindUi() {
   window.addEventListener("beforeunload", () => {
     if (world && player) {
       const data = currentSave();
-      localStorage.setItem("kubiolam-world", JSON.stringify(data));
+      localStorage.setItem("kubidan-world", JSON.stringify(data));
     }
   });
 }
 
+function showToast(text) {
+  const el = document.getElementById("toast");
+  el.textContent = text;
+  el.hidden = false;
+  toastTimer = 2.4;
+}
+
+function activateFrame(frame) {
+  const slice = worldSlice(currentWorldId);
+  const already = slice.portals.find((portal) => portal.ox === frame.ox && portal.oy === frame.oy && portal.oz === frame.oz && portal.axis === frame.axis);
+  if (already) {
+    showToast("השער כבר פתוח");
+    return true;
+  }
+  const cells = fillPortal(world, frame);
+  slice.portals.push({ ...frame, cells, dest: WORLD_INFO[currentWorldId].next });
+  showToast(`השער נפתח אל ${WORLD_INFO[WORLD_INFO[currentWorldId].next].name}`);
+  beep(520);
+  persist();
+  return true;
+}
+
+function tryActivatePortal(hit) {
+  const probes = [
+    [hit.x, hit.y, hit.z],
+    [hit.nx, hit.ny, hit.nz],
+  ];
+  for (const [x, y, z] of probes) {
+    const frame = findFrame((bx, by, bz) => world.getBlock(bx, by, bz), x, y, z);
+    if (frame) return activateFrame(frame);
+  }
+  return false;
+}
+
+function tryActivateAlongLook() {
+  const eye = player.eye();
+  const dx = -Math.sin(player.yaw) * Math.cos(player.pitch);
+  const dy = -Math.sin(player.pitch);
+  const dz = -Math.cos(player.yaw) * Math.cos(player.pitch);
+  for (let t = 0.4; t <= 6; t += 0.35) {
+    const x = Math.floor(eye.x + dx * t);
+    const y = Math.floor(eye.y + dy * t);
+    const z = Math.floor(eye.z + dz * t);
+    const frame = findFrame((bx, by, bz) => world.getBlock(bx, by, bz), x, y, z);
+    if (frame) return activateFrame(frame);
+  }
+  return false;
+}
+
+function removePortalAt(x, y, z) {
+  const slice = worldSlice(currentWorldId);
+  slice.portals = slice.portals.filter((portal) => {
+    const hit = portal.cells.some((cell) => Math.abs(cell[0] - x) <= portal.w && Math.abs(cell[2] - z) <= portal.w && Math.abs(cell[1] - y) <= portal.h);
+    if (!hit) return true;
+    for (const cell of portal.cells) world.setBlock(cell[0], cell[1], cell[2], AIR);
+    return false;
+  });
+}
+
+function maybeTravel(dt) {
+  portalCooldown = Math.max(0, portalCooldown - dt);
+  if (portalCooldown > 0 || !player || !world) return;
+  const slice = worldSlice(currentWorldId);
+  for (const dy of [0.15, 0.9, 1.45]) {
+    const x = Math.floor(player.x);
+    const y = Math.floor(player.y + dy);
+    const z = Math.floor(player.z);
+    if (world.getBlock(x, y, z) !== PORTAL) continue;
+    const portal = portalAt(slice.portals || [], x, y, z);
+    travelTo(portal?.dest || WORLD_INFO[currentWorldId].next);
+    return;
+  }
+}
+
+function travelTo(dest) {
+  const from = currentWorldId;
+  stashWorld();
+  clearActors();
+  disposeWorld();
+  loadDimension(dest);
+  world.updateAround(0, 0);
+  const spawn = world.findSpawn();
+  const slice = worldSlice(dest);
+  if (!slice.portals.length) {
+    const px = Math.floor(spawn.x);
+    const pz = Math.floor(spawn.z) + 3;
+    const py = world.heightAt(px, pz) + 1;
+    const built = buildReturnPortal(world, px, py, pz);
+    slice.portals.push({ ...built, dest: from });
+  }
+  const back = slice.portals[0];
+  player.x = back.ox + 1.5;
+  player.y = back.oy + 1.01;
+  player.z = back.oz + 2.2;
+  player.vx = 0;
+  player.vy = 0;
+  player.vz = 0;
+  world.updateAround(player.x, player.z);
+  portalCooldown = 2.2;
+  lastCollectChunk = "";
+  refreshCollectibles();
+  refreshStatus();
+  showToast(`הגעת אל ${WORLD_INFO[dest].name}`);
+  persist();
+}
+
+function previousWorld(dest) {
+  if (dest === "snow") return "meadow";
+  if (dest === "lava") return "snow";
+  return "lava";
+}
+
+function openGift(hit) {
+  const key = `${hit.x},${hit.y},${hit.z}`;
+  world.openedGifts.add(key);
+  world.setBlock(hit.x, hit.y, hit.z, AIR);
+  const roll = Math.random();
+  let message = "";
+  if (roll < 0.34) {
+    const gain = 2 + Math.floor(Math.random() * 5);
+    saveState.tokens += gain;
+    message = `המתנה נפתחה: ${gain} טוקנים`;
+  } else if (roll < 0.58) {
+    saveState.frames += 4;
+    message = "המתנה נפתחה: 4 מסגרות שער";
+  } else if (roll < 0.78) {
+    const rare = currentWorldId === "lava" ? REDROCK : currentWorldId === "snow" ? ICE : GLASS;
+    hotbar[selected] = rare;
+    setupHotbar();
+    message = `המתנה נפתחה: ${BLOCKS[rare].name}`;
+  } else {
+    const missing = CHARACTERS.find((character) => !saveState.characters.includes(character.id));
+    if (missing) {
+      saveState.characters.push(missing.id);
+      message = `המתנה נפתחה: ${missing.name}`;
+    } else {
+      saveState.tokens += 6;
+      message = "המתנה נפתחה: 6 טוקנים";
+    }
+  }
+  burst(scene, hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, 0xf2d36b);
+  beep(740);
+  showToast(message);
+  refreshStatus();
+  persist();
+}
+
+function clearActors() {
+  for (const token of tokenMeshes) {
+    scene.remove(token.mesh);
+    token.mesh.geometry.dispose();
+    token.mesh.material.dispose();
+  }
+  tokenMeshes = [];
+  for (const actor of characterActors) scene.remove(actor.mesh);
+  characterActors = [];
+}
+
+function refreshCollectibles() {
+  if (!world || !scene || !player) return;
+  if (saveState) {
+    worldSlice(currentWorldId).placed = characterActors
+      .filter((actor) => !actor.wild)
+      .map((actor) => ({ id: actor.id, x: actor.x, y: actor.y, z: actor.z }));
+  }
+  clearActors();
+  const slice = worldSlice(currentWorldId);
+  const taken = new Set(slice.takenTokens || []);
+  const pcx = Math.floor(player.x / 16);
+  const pcz = Math.floor(player.z / 16);
+  for (let dz = -3; dz <= 3; dz++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      for (const spot of tokenSpots(world, pcx + dx, pcz + dz)) {
+        if (taken.has(spot.key)) continue;
+        const mesh = makeTokenMesh(spot.rarity);
+        mesh.position.set(spot.x, spot.y, spot.z);
+        scene.add(mesh);
+        tokenMeshes.push({ ...spot, mesh });
+      }
+      const wild = characterSpot(world, pcx + dx, pcz + dz);
+      if (wild && !saveState.characters.includes(wild.id) && !characterActors.some((actor) => actor.id === wild.id && actor.wild)) {
+        spawnCharacter(wild, true);
+      }
+    }
+  }
+  for (const placed of slice.placed || []) spawnCharacter(placed, false);
+}
+
+function spawnCharacter(info, wild) {
+  const photo = photos.find((item) => item.key === info.id);
+  const def = CHARACTERS.find((item) => item.id === info.id) || { id: info.id, name: photo?.name || info.id, body: 0xffffff };
+  const mesh = makeCharacterMesh(photo ? null : def, photo?.canvas);
+  mesh.position.set(info.x, info.y, info.z);
+  scene.add(mesh);
+  characterActors.push({ id: info.id, x: info.x, y: info.y, z: info.z, yaw: 0, timer: 1, walking: false, wild, mesh });
+}
+
+function updateCollectibles(dt) {
+  if (toastTimer > 0) {
+    toastTimer -= dt;
+    if (toastTimer <= 0) document.getElementById("toast").hidden = true;
+  }
+  for (const token of tokenMeshes) {
+    token.mesh.rotation.y += dt * 2.2;
+    token.mesh.position.y = token.y + Math.sin(performance.now() / 280 + token.x) * 0.08;
+    const dx = token.mesh.position.x - player.x;
+    const dy = token.mesh.position.y - (player.y + 0.8);
+    const dz = token.mesh.position.z - player.z;
+    if (dx * dx + dy * dy + dz * dz < 1.3) collectToken(token);
+  }
+  tokenMeshes = tokenMeshes.filter((token) => token.mesh.parent);
+  for (const actor of characterActors) {
+    wanderStep(actor, dt, world);
+    actor.mesh.position.set(actor.x, actor.y, actor.z);
+    actor.mesh.rotation.y = actor.yaw;
+    if (actor.wild) {
+      const dx = actor.x - player.x;
+      const dz = actor.z - player.z;
+      if (dx * dx + dz * dz < 1.6) {
+        if (!saveState.characters.includes(actor.id)) saveState.characters.push(actor.id);
+        actor.wild = false;
+        showToast(`נמצאה דמות: ${CHARACTERS.find((item) => item.id === actor.id)?.name || actor.id}`);
+        beep(880);
+        persist();
+      }
+    }
+  }
+}
+
+function collectToken(token) {
+  const slice = worldSlice(currentWorldId);
+  slice.takenTokens ||= [];
+  if (slice.takenTokens.includes(token.key)) return;
+  slice.takenTokens.push(token.key);
+  saveState.tokens += tokenValue(token.rarity);
+  scene.remove(token.mesh);
+  burst(scene, token.x, token.y, token.z, token.rarity === "legendary" ? 0xe07cff : token.rarity === "rare" ? 0x5ad0ff : 0xf0c14a);
+  beep(token.rarity === "legendary" ? 980 : 660);
+  refreshStatus();
+  persist();
+}
+
+function placeCharacter(hit) {
+  const spot = { id: placingCharacter, x: hit.nx + 0.5, y: hit.ny + 1.01, z: hit.nz + 0.5 };
+  spawnCharacter(spot, false);
+  placingCharacter = null;
+  showToast("הדמות הוצבה בעולם");
+  persist();
+}
+
+function openOverlay(kind) {
+  if (!playing) return;
+  overlay = kind;
+  paused = true;
+  document.exitPointerLock?.();
+  const panel = document.getElementById("overlay");
+  const body = document.getElementById("overlay-body");
+  panel.hidden = false;
+  if (kind === "inventory") renderInventory(body);
+  if (kind === "collection") renderCollection(body);
+  if (kind === "worlds") renderWorlds(body);
+}
+
+function closeOverlay() {
+  overlay = null;
+  document.getElementById("overlay").hidden = true;
+  paused = false;
+  if (!touchMode) canvas.requestPointerLock?.();
+}
+
+function renderInventory(body) {
+  const ids = [...PLACEABLE, KEY, ...photos.map((photo) => photo.id)];
+  body.innerHTML = `<h2>מלאי</h2><p>מסגרות שער: ${saveState.frames} · מפתחות: ${saveState.keys}</p><button type="button" id="btn-craft">יצירת מסגרת שער</button><div class="inv-grid"></div>`;
+  body.querySelector("#btn-craft").addEventListener("click", () => {
+    saveState.frames += 1;
+    showToast("נוצרה מסגרת שער");
+    renderInventory(body);
+    persist();
+  });
+  const grid = body.querySelector(".inv-grid");
+  for (const id of ids) {
+    if (!BLOCKS[id]) continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "inv-item";
+    btn.innerHTML = `<img alt="" src="${iconFor(id)}"><span>${BLOCKS[id].name}</span>`;
+    btn.addEventListener("click", () => {
+      hotbar[selected] = id;
+      setupHotbar();
+      selectSlot(selected);
+      closeOverlay();
+    });
+    grid.append(btn);
+  }
+}
+
+function renderCollection(body) {
+  body.innerHTML = `<h2>אוסף</h2><div class="inv-grid"></div>`;
+  const grid = body.querySelector(".inv-grid");
+  const entries = [
+    ...CHARACTERS.map((character) => ({ id: character.id, name: character.name, found: saveState.characters.includes(character.id) })),
+    ...photos.map((photo) => ({ id: photo.key, name: photo.name, found: saveState.characters.includes(photo.key) })),
+  ];
+  for (const entry of entries) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "inv-item";
+    btn.textContent = entry.found ? entry.name : "???";
+    btn.disabled = !entry.found;
+    btn.addEventListener("click", () => {
+      placingCharacter = entry.id;
+      showToast("לחצו על בלוק כדי להציב את הדמות");
+      closeOverlay();
+    });
+    grid.append(btn);
+  }
+}
+
+function renderWorlds(body) {
+  const rows = Object.entries(WORLD_INFO)
+    .map(([id, info]) => `<li>${info.name}${id === currentWorldId ? " — כאן" : saveState.worlds[id] ? " — ביקרתם" : ""}</li>`)
+    .join("");
+  body.innerHTML = `<h2>עולמות</h2><p>אתם נמצאים ב${WORLD_INFO[currentWorldId].name}.</p><ul>${rows}</ul><p>מעבר בין עולמות נעשה דרך שערי תהודה.</p>`;
+}
+
 async function boot() {
+  photos = await loadPhotoBlocks();
   setupHotbar();
   bindDesktop();
   bindTouch();
@@ -470,6 +1058,15 @@ async function boot() {
   initThree();
   applyDayNight(0);
   renderer.render(scene, camera);
+  if (location.hostname === "127.0.0.1") {
+    window.__kubidan = {
+      get player() { return player; },
+      get world() { return world; },
+      get state() { return saveState; },
+      travelTo,
+      findFrame: () => findFrame((x, y, z) => world.getBlock(x, y, z), Math.floor(player.x), Math.floor(player.y), Math.floor(player.z)),
+    };
+  }
 }
 
 boot();
