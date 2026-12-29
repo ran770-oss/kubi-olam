@@ -7,7 +7,9 @@ import {
   BLOCKS,
   CHEST,
   CHUNK,
+  COAL_ORE,
   COBBLE,
+  IRON_ORE,
   DIRT,
   FROSTLEAF,
   GIFT,
@@ -208,6 +210,19 @@ export class World {
     return data;
   }
 
+  // Small veins of coal (most depths) and iron (deeper down) inside the rock.
+  oreAt(x, y, z, h) {
+    if (y < 2 || y > h - 3) return 0;
+    const salt = this.dimension === "lava" ? 31 : this.dimension === "snow" ? 17 : 0;
+    const coal = valueNoise3(x * 0.21 + 11, y * 0.23, z * 0.21 - 7, this.seed + 501 + salt);
+    if (coal > 0.8) return COAL_ORE;
+    if (y <= 16) {
+      const iron = valueNoise3(x * 0.23 - 5, y * 0.25 + 3, z * 0.23 + 9, this.seed + 733 + salt);
+      if (iron > 0.81) return IRON_ORE;
+    }
+    return 0;
+  }
+
   blockAt(x, y, z, h, beach) {
     if (y === 0) return BEDROCK;
     const caveSeed = this.seed + (this.dimension === "lava" ? 70 : this.dimension === "snow" ? 40 : 7);
@@ -231,6 +246,10 @@ export class World {
     const rock = this.dimension === "lava" ? BASALT : STONE;
     let id = cave > 0.78 && y > 2 && y < h - 2 ? AIR : rock;
     if (id === STONE && rand2(x, z + y * 13, this.seed + 3) > 0.97) id = COBBLE;
+    if (id === STONE || id === BASALT) {
+      const ore = this.oreAt(x, y, z, h);
+      if (ore) id = ore;
+    }
     return id;
   }
 

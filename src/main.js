@@ -14,10 +14,33 @@ import {
   PORTAL,
   PORTAL_FRAME,
   REDROCK,
+  CRAFT_TABLE,
   WATER,
   isSolid,
   tileFor,
 } from "./blocks.js";
+import {
+  HOTBAR_SIZE,
+  INV_SIZE,
+  ITEMS,
+  RECIPES,
+  addItem,
+  consumeCraft,
+  countItem,
+  dropFor,
+  isPhoto,
+  isPlaceableItem,
+  isTool,
+  itemName,
+  makeStack,
+  matchRecipe,
+  maxDurability,
+  miningInfo,
+  normalizeInventory,
+  removeItem,
+  stackLimit,
+  wearTool,
+} from "./items.js";
 import {
   CHARACTERS,
   beep,
@@ -87,7 +110,16 @@ let actionCooldown = 0;
 let lastSpaceTap = 0;
 let ascendTouch = false;
 let descendTouch = false;
-let hotbar = HOTBAR.slice();
+let inv = normalizeInventory(null);
+let mineTarget = null;
+let mineProgress = 0;
+let mineStage = -1;
+let crackMesh = null;
+let crackTextures = [];
+let placeLatch = false;
+let craftSize = 2;
+let craftGrid = new Array(9).fill(null);
+let cursorStack = null;
 let photos = [];
 let saveState = null;
 let currentWorldId = "meadow";
@@ -103,39 +135,124 @@ function isTouchDevice() {
   return window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
 }
 
+function heldStack() {
+  return inv[selected] || null;
+}
+
 function setupHotbar() {
   hotbarEl.innerHTML = "";
-  hotbar.forEach((id, i) => {
+  for (let i = 0; i < HOTBAR_SIZE; i++) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "slot" + (i === selected ? " active" : "");
-    btn.title = BLOCKS[id].name;
     const img = document.createElement("img");
-    img.alt = BLOCKS[id].name;
-    img.src = iconFor(id);
+    img.alt = "";
     const num = document.createElement("span");
     num.textContent = String(i + 1);
-    btn.append(img, num);
+    const count = document.createElement("b");
+    count.className = "count";
+    const dur = document.createElement("i");
+    dur.className = "dur";
+    btn.append(img, num, count, dur);
     btn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       e.stopPropagation();
       selectSlot(i);
     });
     hotbarEl.append(btn);
+  }
+  refreshHotbar();
+}
+
+function refreshHotbar() {
+  [...hotbarEl.children].forEach((btn, i) => {
+    const stack = inv[i];
+    const img = btn.querySelector("img");
+    const count = btn.querySelector(".count");
+    const dur = btn.querySelector(".dur");
+    btn.classList.toggle("active", i === selected);
+    btn.classList.toggle("empty", !stack);
+    if (!stack) {
+      img.hidden = true;
+      count.textContent = "";
+      dur.hidden = true;
+      btn.title = "";
+      return;
+    }
+    img.hidden = false;
+    img.src = iconFor(stack.id);
+    img.alt = itemName(stack.id);
+    btn.title = itemName(stack.id);
+    count.textContent = isPhoto(stack.id) ? "∞" : stack.n > 1 ? String(stack.n) : "";
+    if (isTool(stack.id)) {
+      const ratio = Math.max(0, Math.min(1, (stack.d ?? maxDurability(stack.id)) / maxDurability(stack.id)));
+      dur.hidden = false;
+      dur.style.width = `${Math.round(ratio * 100)}%`;
+      dur.style.background = ratio > 0.5 ? "#5fbf62" : ratio > 0.2 ? "#e0b15a" : "#d9534f";
+    } else {
+      dur.hidden = true;
+    }
   });
 }
 
 function selectSlot(i) {
-  selected = (i + hotbar.length) % hotbar.length;
+  selected = (i + HOTBAR_SIZE) % HOTBAR_SIZE;
   [...hotbarEl.children].forEach((el, idx) => el.classList.toggle("active", idx === selected));
   refreshStatus();
 }
+
+const itemIconCache = new Map();
 
 function iconFor(id) {
   const photo = photos.find((item) => item.id === id);
   if (photo) return photo.icon;
   if (id === KEY) return keyIcon();
+  if (ITEMS[id]) return itemIcon(id);
   return drawHotbarIcon(tileFor(id, 2));
+}
+
+function itemIcon(id) {
+  if (itemIconCache.has(id)) return itemIconCache.get(id);
+  const canvas = document.createElement("canvas");
+  canvas.width = 32;
+  canvas.height = 32;
+  const ctx = canvas.getContext("2d");
+  const def = ITEMS[id];
+  const px = (x, y, w, h, color) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x * 2, y * 2, w * 2, h * 2);
+  };
+  if (def.kind === "material") {
+    // stick
+    for (let i = 0; i < 11; i++) {
+      px(3 + i, 12 - i, 1, 1, i % 3 === 0 ? "#6e4526" : "#9a6840");
+      px(4 + i, 12 - i, 1, 1, "#b98a4a");
+    }
+  } else if (def.icon.shape === "pick") {
+    for (let i = 0; i < 10; i++) {
+      px(3 + i, 13 - i, 1, 1, "#7a5230");
+      px(4 + i, 13 - i, 1, 1, "#9a6840");
+    }
+    const c = def.icon.color;
+    for (let i = 0; i < 9; i++) {
+      const y = 1 + Math.round(Math.abs(i - 4) * 0.7);
+      px(4 + i, y, 1, 2, c);
+    }
+    px(3, 4, 1, 2, c);
+    px(13, 4, 1, 2, c);
+  } else if (def.icon.shape === "sword") {
+    const c = def.icon.color;
+    for (let i = 0; i < 9; i++) {
+      px(11 - i, 2 + i, 1, 1, c);
+      px(12 - i, 2 + i, 1, 1, "#ffffff");
+    }
+    for (let i = 0; i < 5; i++) px(3 + i, 8 + i, 1, 1, "#5a3a1c");
+    px(2, 9, 4, 1, "#d7c27a");
+    px(5, 12, 1, 4, "#d7c27a");
+  }
+  const url = canvas.toDataURL();
+  itemIconCache.set(id, url);
+  return url;
 }
 
 function keyIcon() {
@@ -152,7 +269,8 @@ function keyIcon() {
 }
 
 function refreshStatus() {
-  const name = BLOCKS[hotbar[selected]]?.name || "";
+  const held = heldStack();
+  const name = held ? itemName(held.id) + (isTool(held.id) ? ` (${held.d}/${maxDurability(held.id)})` : "") : "יד ריקה";
   const worldName = WORLD_INFO[currentWorldId]?.name || "";
   const fly = player?.flying ? " · תעופה" : "";
   statusEl.textContent = `${worldName} · ${name}${fly}`;
@@ -209,6 +327,7 @@ function initThree() {
   highlight = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xfff4c2 }));
   highlight.visible = false;
   scene.add(highlight);
+  setupCracks();
 
   return texture;
 }
@@ -259,9 +378,16 @@ async function startGame({ fresh }) {
   }
 
   currentWorldId = saveState.currentWorld || "meadow";
-  hotbar = (saveState.hotbar || HOTBAR).slice();
-  selected = saveState.selected || 0;
+  inv = normalizeInventory(saveState.inv);
+  selected = Math.max(0, Math.min(HOTBAR_SIZE - 1, saveState.selected || 0));
+  craftGrid = new Array(9).fill(null);
+  cursorStack = null;
+  resetMining();
   setupHotbar();
+  if (saveState.migratedToSurvival) {
+    saveState.migratedToSurvival = false;
+    setTimeout(() => showToast("מצב הישרדות: חוצבים בלוקים כדי לאסוף אותם, ויוצרים כלים במלאי (E)"), 800);
+  }
   loadDimension(currentWorldId);
   const savedPlayer = saveState.player;
   world.updateAround(savedPlayer?.x || 0, savedPlayer?.z || 0);
@@ -293,7 +419,26 @@ function freshState(seed) {
     keys: 1,
     hotbar: HOTBAR.slice(),
     selected: 0,
+    inv: normalizeInventory(null),
   };
+}
+
+// Old saves had an unlimited creative hotbar. Keep those block types as stacks of 64,
+// and turn saved portal frames into inventory stacks, so nothing is lost.
+function migrateInventory(state, hadInventory = Array.isArray(state.inv)) {
+  if (hadInventory) {
+    state.inv = normalizeInventory(state.inv);
+    return;
+  }
+  const next = normalizeInventory(null);
+  const oldBar = Array.isArray(state.hotbar) && state.hotbar.length ? state.hotbar : HOTBAR;
+  oldBar.slice(0, HOTBAR_SIZE).forEach((id, i) => {
+    if (BLOCKS[id]?.placeable) next[i] = makeStack(id, 64);
+  });
+  const frames = Math.max(0, Math.floor(state.frames || 0));
+  if (frames > 0) addItem(next, PORTAL_FRAME, frames);
+  state.inv = next;
+  state.migratedToSurvival = true;
 }
 
 function migrateSave(saved) {
@@ -303,9 +448,12 @@ function migrateSave(saved) {
     saved.tokens ||= 0;
     saved.frames ??= 16;
     saved.keys ??= 1;
+    migrateInventory(saved);
     return saved;
   }
   const state = freshState(saved?.seed || ((Math.random() * 1e9) | 0));
+  migrateInventory(state, Array.isArray(saved?.inv));
+  if (!saved?.seed) state.migratedToSurvival = false;
   if (saved?.seed) {
     state.worlds.meadow = { edits: saved.edits || [], takenTokens: [], openedGifts: [], placed: [], portals: [] };
     state.player = saved.player ? { ...saved.player, world: "meadow" } : null;
@@ -344,7 +492,8 @@ function stashWorld() {
   slice.openedGifts = [...world.openedGifts];
   slice.placed = characterActors.filter((actor) => !actor.wild).map((actor) => ({ id: actor.id, x: actor.x, y: actor.y, z: actor.z }));
   saveState.currentWorld = currentWorldId;
-  saveState.hotbar = hotbar.slice();
+  saveState.inv = inv.map((s) => (s ? { ...s } : null));
+  saveState.frames = countItem(inv, PORTAL_FRAME);
   saveState.selected = selected;
   if (player) saveState.player = { world: currentWorldId, x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch };
 }
@@ -419,6 +568,147 @@ function updateCamera() {
   camera.rotateX(-player.pitch);
 }
 
+function sameTarget(a, b) {
+  return a && b && a.x === b.x && a.y === b.y && a.z === b.z && a.id === b.id;
+}
+
+function isBreakable(id) {
+  if (id === AIR || id === WATER || id === LAVA || id === PORTAL) return false;
+  return Number.isFinite(BLOCKS[id]?.hardness ?? 1);
+}
+
+function setupCracks() {
+  crackTextures = [];
+  for (let stage = 0; stage < 8; stage++) {
+    const c = document.createElement("canvas");
+    c.width = 16;
+    c.height = 16;
+    const ctx = c.getContext("2d");
+    let seed = 7 + stage;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const lines = 2 + stage * 2;
+    for (let i = 0; i < lines; i++) {
+      let x = 8 + (rand() - 0.5) * 4;
+      let y = 8 + (rand() - 0.5) * 4;
+      const steps = 3 + stage;
+      for (let k = 0; k < steps; k++) {
+        const nx = Math.max(0, Math.min(15, x + (rand() - 0.5) * 6));
+        const ny = Math.max(0, Math.min(15, y + (rand() - 0.5) * 6));
+        ctx.strokeStyle = "rgba(0,0,0,0.75)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + 0.5, y + 0.5);
+        ctx.lineTo(nx + 0.5, ny + 0.5);
+        ctx.stroke();
+        x = nx;
+        y = ny;
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    crackTextures.push(tex);
+  }
+  crackMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1.004, 1.004, 1.004),
+    new THREE.MeshBasicMaterial({ map: crackTextures[0], transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+  );
+  crackMesh.visible = false;
+  scene.add(crackMesh);
+}
+
+function resetMining() {
+  mineTarget = null;
+  mineProgress = 0;
+  mineStage = -1;
+  if (crackMesh) crackMesh.visible = false;
+  const bar = document.getElementById("mine-bar");
+  if (bar) bar.hidden = true;
+}
+
+function showMining(target, ratio) {
+  const stage = Math.min(7, Math.floor(ratio * 8));
+  if (crackMesh) {
+    crackMesh.visible = ratio > 0.02;
+    crackMesh.position.set(target.x + 0.5, target.y + 0.5, target.z + 0.5);
+    if (stage !== mineStage) {
+      mineStage = stage;
+      crackMesh.material.map = crackTextures[stage];
+      crackMesh.material.needsUpdate = true;
+    }
+  }
+  const bar = document.getElementById("mine-bar");
+  if (bar) {
+    bar.hidden = false;
+    bar.firstElementChild.style.width = `${Math.round(ratio * 100)}%`;
+  }
+}
+
+function finishMining(target) {
+  const held = heldStack();
+  const info = miningInfo(target.id, held?.id);
+  if (target.id === CHEST) {
+    // A mined treasure chest opens and gives its prize.
+    world.openedGifts.add(`${target.x},${target.y},${target.z}`);
+    world.setBlock(target.x, target.y, target.z, AIR);
+    openGift({ ...target }, true);
+    return;
+  }
+  if (target.id === GIFT) world.openedGifts.add(`${target.x},${target.y},${target.z}`);
+  if (target.id === PORTAL_FRAME) removePortalAt(target.x, target.y, target.z);
+  world.setBlock(target.x, target.y, target.z, AIR);
+  burst(scene, target.x + 0.5, target.y + 0.5, target.z + 0.5, 0xd8c8a0);
+  const drop = info.drops ? dropFor(target.id) : null;
+  if (drop != null) {
+    const left = addItem(inv, drop, 1);
+    if (left > 0) showToast("המלאי מלא! הפריט אבד");
+  } else if (info.needsTool) {
+    showToast((BLOCKS[target.id]?.needs || 0) >= 2 ? "צריך מכוש אבן או ברזל כדי לאסוף את הבלוק הזה" : "צריך מכוש כדי לאסוף את הבלוק הזה");
+  }
+  if (held && isTool(held.id)) {
+    if (wearTool(inv, selected)) {
+      showToast(`${itemName(held.id)} נשבר!`);
+      beep(220);
+    }
+  }
+  refreshHotbar();
+  refreshStatus();
+  persist();
+}
+
+function updateMining(dt, hit) {
+  const holding = breakHeld || pendingBreak;
+  if (!holding || !hit || paused || overlay) {
+    if (mineTarget || mineProgress) resetMining();
+    pendingBreak = false;
+    return;
+  }
+  if (!isBreakable(hit.id)) {
+    if (hit.id === BEDROCK && pendingBreak) showToast("סלע יסוד אי אפשר לשבור");
+    pendingBreak = false;
+    resetMining();
+    return;
+  }
+  pendingBreak = false;
+  if (!sameTarget(mineTarget, hit)) {
+    mineTarget = { x: hit.x, y: hit.y, z: hit.z, id: hit.id };
+    mineProgress = 0;
+    mineStage = -1;
+  }
+  const held = heldStack();
+  const info = miningInfo(hit.id, held?.id);
+  mineProgress += dt / Math.max(0.05, info.time);
+  if (mineProgress >= 1) {
+    finishMining(mineTarget);
+    resetMining();
+    return;
+  }
+  showMining(mineTarget, mineProgress);
+}
+
 function updateTarget(dt) {
   actionCooldown = Math.max(0, actionCooldown - dt);
   const hit = raycast(world, player.eye(), player.yaw, player.pitch, 6);
@@ -428,40 +718,54 @@ function updateTarget(dt) {
   } else {
     highlight.visible = false;
   }
-  if (actionCooldown > 0) return;
-  if ((breakHeld || pendingBreak) && hit && hit.id !== BEDROCK) {
-    if (hit.id === GIFT || hit.id === CHEST) world.openedGifts.add(`${hit.x},${hit.y},${hit.z}`);
-    if (hit.id === PORTAL_FRAME) removePortalAt(hit.x, hit.y, hit.z);
-    world.setBlock(hit.x, hit.y, hit.z, AIR);
-    pendingBreak = false;
-    actionCooldown = touchMode ? 0.18 : 0.12;
-    persist();
-  } else if (placeHeld || pendingPlace) {
-    pendingPlace = false;
-    if (hit && (hit.id === GIFT || hit.id === CHEST)) {
-      openGift(hit);
-    } else if (hit && placingCharacter) {
-      placeCharacter(hit);
-    } else if (tryActivateAlongLook() || (hit && tryActivatePortal(hit))) {
-      actionCooldown = 0.3;
-    } else if (hit) {
-      const id = hotbar[selected];
-      const tx = hit.nx;
-      const ty = hit.ny;
-      const tz = hit.nz;
-      const current = world.getBlock(tx, ty, tz);
-      if (id !== KEY && (current === AIR || current === WATER || current === LAVA) && !player.intersectsBlock(tx, ty, tz) && isSolid(id)) {
-        if (id === PORTAL_FRAME && saveState.frames <= 0) showToast("אין מסגרות שער. אפשר ליצור במלאי.");
-        else {
-          world.setBlock(tx, ty, tz, id);
-          if (id === PORTAL_FRAME) saveState.frames -= 1;
-          const photo = photos.find((item) => item.id === id);
-          if (photo && !saveState.characters.includes(photo.key)) saveState.characters.push(photo.key);
-          actionCooldown = touchMode ? 0.18 : 0.12;
-          persist();
-        }
-      }
+  updateMining(dt, hit);
+  if (!(placeHeld || pendingPlace)) {
+    placeLatch = false;
+    return;
+  }
+  // One action per press for opening things and using the crafting table.
+  const fresh = !placeLatch || pendingPlace;
+  pendingPlace = false;
+  if (hit && (hit.id === GIFT || hit.id === CHEST)) {
+    placeLatch = true;
+    if (fresh) openGift(hit);
+    return;
+  }
+  if (hit && placingCharacter) {
+    placeLatch = true;
+    if (fresh) placeCharacter(hit);
+    return;
+  }
+  if (hit && hit.id === CRAFT_TABLE) {
+    placeLatch = true;
+    if (fresh) openOverlay("table");
+    return;
+  }
+  if (fresh && (tryActivateAlongLook() || (hit && tryActivatePortal(hit)))) {
+    placeLatch = true;
+    actionCooldown = 0.3;
+    return;
+  }
+  if (actionCooldown > 0 || !hit) return;
+  const stack = heldStack();
+  if (!stack) return;
+  const id = stack.id;
+  if (!isPlaceableItem(id)) return;
+  const tx = hit.nx;
+  const ty = hit.ny;
+  const tz = hit.nz;
+  const current = world.getBlock(tx, ty, tz);
+  if ((current === AIR || current === WATER || current === LAVA) && !player.intersectsBlock(tx, ty, tz) && isSolid(id)) {
+    world.setBlock(tx, ty, tz, id);
+    if (!isPhoto(id)) {
+      stack.n -= 1;
+      if (stack.n <= 0) inv[selected] = null;
     }
+    const photo = photos.find((item) => item.id === id);
+    if (photo && !saveState.characters.includes(photo.key)) saveState.characters.push(photo.key);
+    actionCooldown = touchMode ? 0.18 : 0.12;
+    refreshHotbar();
+    persist();
   }
 }
 
@@ -509,8 +813,13 @@ function bindDesktop() {
     if (e.code === "Space" || e.code === "KeyF" || e.code === "KeyQ") e.preventDefault();
     keys.add(e.code);
     if (e.code === "Escape") {
-      if (paused) resumeGame();
+      if (overlay) closeOverlay();
+      else if (paused) resumeGame();
       else showPause();
+    }
+    if (overlay) {
+      if (!e.repeat && (e.code === "KeyE" || e.code === "KeyB" || e.code === "KeyM")) closeOverlay();
+      return;
     }
     if (!paused && !e.repeat && e.code === "Space") {
       const now = performance.now();
@@ -525,7 +834,7 @@ function bindDesktop() {
     if (!paused && !e.repeat && e.code === "KeyQ") pendingHighJump = true;
     if (e.code.startsWith("Digit")) {
       const n = Number(e.code.slice(5));
-      if (n >= 1 && n <= hotbar.length) selectSlot(n - 1);
+      if (n >= 1 && n <= HOTBAR_SIZE) selectSlot(n - 1);
     }
     if (!paused && !e.repeat && e.code === "KeyE") openOverlay("inventory");
     if (!paused && !e.repeat && e.code === "KeyB") openOverlay("collection");
@@ -547,7 +856,7 @@ function bindDesktop() {
     if (playing && !touchMode && hadPointerLock && !pointerLocked && !paused) showPause();
   });
   canvas.addEventListener("mousedown", (e) => {
-    if (!playing || paused) return;
+    if (!playing || paused || overlay) return;
     if (!touchMode && !pointerLocked) canvas.requestPointerLock?.();
     if (e.button === 0) {
       breakHeld = true;
@@ -650,12 +959,18 @@ function bindTouch() {
   breakBtn.addEventListener("pointerup", () => {
     breakHeld = false;
   });
+  breakBtn.addEventListener("pointercancel", () => {
+    breakHeld = false;
+  });
   placeBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     placeHeld = true;
     pendingPlace = true;
   });
   placeBtn.addEventListener("pointerup", () => {
+    placeHeld = false;
+  });
+  placeBtn.addEventListener("pointercancel", () => {
     placeHeld = false;
   });
   document.getElementById("btn-pause-touch").addEventListener("pointerdown", (e) => {
@@ -834,10 +1149,10 @@ function previousWorld(dest) {
   return "lava";
 }
 
-function openGift(hit) {
+function openGift(hit, alreadyRemoved = false) {
   const key = `${hit.x},${hit.y},${hit.z}`;
   world.openedGifts.add(key);
-  world.setBlock(hit.x, hit.y, hit.z, AIR);
+  if (!alreadyRemoved) world.setBlock(hit.x, hit.y, hit.z, AIR);
   const roll = Math.random();
   let message = "";
   if (roll < 0.34) {
@@ -849,8 +1164,8 @@ function openGift(hit) {
     message = "המתנה נפתחה: 4 מסגרות שער";
   } else if (roll < 0.78) {
     const rare = currentWorldId === "lava" ? REDROCK : currentWorldId === "snow" ? ICE : GLASS;
-    hotbar[selected] = rare;
-    setupHotbar();
+    addItem(inv, rare, 4);
+    refreshHotbar();
     message = `המתנה נפתחה: ${BLOCKS[rare].name}`;
   } else {
     const missing = CHARACTERS.find((character) => !saveState.characters.includes(character.id));
@@ -980,42 +1295,239 @@ function openOverlay(kind) {
   const panel = document.getElementById("overlay");
   const body = document.getElementById("overlay-body");
   panel.hidden = false;
-  if (kind === "inventory") renderInventory(body);
+  if (kind === "inventory" || kind === "table") {
+    craftSize = kind === "table" ? 3 : 2;
+    renderInventory(body);
+    panel.querySelector(".panel").scrollTop = 0;
+  }
   if (kind === "collection") renderCollection(body);
   if (kind === "worlds") renderWorlds(body);
 }
 
 function closeOverlay() {
+  if (overlay === "inventory" || overlay === "table") returnCraftItems();
   overlay = null;
+  breakHeld = false;
+  placeHeld = false;
+  pendingBreak = false;
+  pendingPlace = false;
   document.getElementById("overlay").hidden = true;
   paused = false;
   if (!touchMode) canvas.requestPointerLock?.();
 }
 
+// ---------- Inventory and crafting UI ----------
+// Click/tap a slot to pick up its stack, click another slot to put it down or swap.
+// Right click (desktop) picks up half or puts down one item.
+
+function slotHtml(stack, attrs) {
+  if (!stack) return `<button type="button" class="islot" ${attrs}></button>`;
+  let extra = "";
+  if (isPhoto(stack.id)) extra = `<b class="count">∞</b>`;
+  else if (stack.n > 1) extra = `<b class="count">${stack.n}</b>`;
+  let dur = "";
+  if (isTool(stack.id)) {
+    const ratio = Math.max(0, Math.min(1, (stack.d ?? maxDurability(stack.id)) / maxDurability(stack.id)));
+    const color = ratio > 0.5 ? "#5fbf62" : ratio > 0.2 ? "#e0b15a" : "#d9534f";
+    dur = `<i class="dur" style="width:${Math.round(ratio * 100)}%;background:${color}"></i>`;
+  }
+  return `<button type="button" class="islot" ${attrs} title="${itemName(stack.id)}"><img alt="${itemName(stack.id)}" src="${iconFor(stack.id)}">${extra}${dur}</button>`;
+}
+
+function getSlot(area, i) {
+  if (area === "inv") return inv[i];
+  if (area === "craft") return craftGrid[i];
+  return null;
+}
+
+function setSlot(area, i, stack) {
+  if (area === "inv") inv[i] = stack;
+  else if (area === "craft") craftGrid[i] = stack;
+}
+
+function canMerge(a, b) {
+  return a && b && a.id === b.id && !isTool(a.id) && a.n < stackLimit(a.id);
+}
+
+function clickSlot(area, i, right) {
+  const slot = getSlot(area, i);
+  if (!cursorStack) {
+    if (!slot) return;
+    if (right && slot.n > 1 && !isTool(slot.id)) {
+      const half = Math.ceil(slot.n / 2);
+      cursorStack = { id: slot.id, n: half };
+      slot.n -= half;
+      if (slot.n <= 0) setSlot(area, i, null);
+    } else {
+      cursorStack = slot;
+      setSlot(area, i, null);
+    }
+    return;
+  }
+  if (!slot) {
+    // Tapping an empty crafting cell puts down a single item, so recipes work with taps on phones.
+    if ((right || area === "craft") && cursorStack.n > 1) {
+      setSlot(area, i, { ...cursorStack, n: 1 });
+      cursorStack.n -= 1;
+    } else {
+      setSlot(area, i, cursorStack);
+      cursorStack = null;
+    }
+    return;
+  }
+  if (canMerge(slot, cursorStack)) {
+    const room = stackLimit(slot.id) - slot.n;
+    const move = right ? Math.min(1, room, cursorStack.n) : Math.min(room, cursorStack.n);
+    slot.n += move;
+    cursorStack.n -= move;
+    if (cursorStack.n <= 0) cursorStack = null;
+    return;
+  }
+  if (right) return;
+  setSlot(area, i, cursorStack);
+  cursorStack = slot;
+}
+
+function takeCraftResult(all) {
+  let guard = 0;
+  do {
+    const recipe = matchRecipe(craftGrid, craftSize);
+    if (!recipe) break;
+    const [id, n] = recipe.out;
+    if (cursorStack && cursorStack.id === id && !isTool(id) && cursorStack.n + n <= stackLimit(id)) {
+      cursorStack.n += n;
+    } else if (!cursorStack) {
+      cursorStack = makeStack(id, n);
+    } else {
+      // Hands are holding something else: put the crafted item straight into the inventory.
+      const left = addItem(inv, id, n);
+      if (left > 0) {
+        if (guard === 0) showToast("המלאי מלא");
+        break;
+      }
+    }
+    consumeCraft(craftGrid, craftSize);
+    beep(620);
+    guard++;
+  } while (all && guard < 64);
+}
+
+function returnCraftItems() {
+  for (let i = 0; i < 9; i++) {
+    const s = craftGrid[i];
+    if (!s) continue;
+    const left = addItem(inv, s.id, s.n, s.d);
+    craftGrid[i] = left > 0 ? { ...s, n: left } : null;
+  }
+  if (cursorStack) {
+    const left = addItem(inv, cursorStack.id, cursorStack.n, cursorStack.d);
+    if (left > 0) showToast("המלאי מלא");
+    cursorStack = null;
+  }
+  refreshHotbar();
+  persist();
+}
+
+function recipeBookHtml() {
+  return RECIPES.map((recipe) => {
+    let cells = "";
+    if (recipe.shapeless) {
+      cells = recipe.shapeless.map((id) => `<span class="rcell"><img alt="" src="${iconFor(id)}"></span>`).join("");
+    } else {
+      const rows = recipe.shaped;
+      const cols = Math.max(...rows.map((r) => r.length));
+      cells = `<span class="rshape" style="grid-template-columns:repeat(${cols},18px)">`;
+      for (const row of rows) {
+        for (let c = 0; c < cols; c++) {
+          const ch = row[c] || ".";
+          const id = ch === "." ? 0 : recipe.key[ch];
+          cells += `<span class="rcell">${id ? `<img alt="${itemName(id)}" src="${iconFor(id)}">` : ""}</span>`;
+        }
+      }
+      cells += "</span>";
+    }
+    const needsTable = recipe.shaped && (recipe.shaped.length > 2 || recipe.shaped.some((r) => r.length > 2));
+    return `<li class="recipe"><span class="rout"><img alt="" src="${iconFor(recipe.out[0])}"><b>${itemName(recipe.out[0])}${recipe.out[1] > 1 ? ` ×${recipe.out[1]}` : ""}</b></span><span class="rfrom">${cells}</span><span class="rtext">${recipe.text}${needsTable ? " (רק בשולחן יצירה)" : ""}</span></li>`;
+  }).join("");
+}
+
 function renderInventory(body) {
-  const ids = [...PLACEABLE, KEY, ...photos.map((photo) => photo.id)];
-  body.innerHTML = `<h2>מלאי</h2><p>מסגרות שער: ${saveState.frames} · מפתחות: ${saveState.keys}</p><button type="button" id="btn-craft">יצירת מסגרת שער</button><div class="inv-grid"></div>`;
+  const table = craftSize === 3;
+  let craft = "";
+  for (let r = 0; r < craftSize; r++) {
+    for (let c = 0; c < craftSize; c++) {
+      const i = r * craftSize + c;
+      craft += slotHtml(craftGrid[i], `data-area="craft" data-i="${i}"`);
+    }
+  }
+  const result = matchRecipe(craftGrid, craftSize);
+  const resultStack = result ? makeStack(result.out[0], result.out[1]) : null;
+  let bag = "";
+  for (let i = HOTBAR_SIZE; i < INV_SIZE; i++) bag += slotHtml(inv[i], `data-area="inv" data-i="${i}"`);
+  let bar = "";
+  for (let i = 0; i < HOTBAR_SIZE; i++) bar += slotHtml(inv[i], `data-area="inv" data-i="${i}"`);
+  let photoRow = "";
+  if (photos.length) {
+    photoRow = `<h3>בלוקי תמונה</h3><div class="photo-row">${photos
+      .map((p) => `<button type="button" class="islot" data-photo="${p.id}" title="${p.name}"><img alt="${p.name}" src="${p.icon}"><b class="count">∞</b></button>`)
+      .join("")}</div>`;
+  }
+  body.innerHTML = `
+    <h2>${table ? "שולחן יצירה" : "מלאי"}</h2>
+    <p class="inv-help">לחצו על משבצת כדי להרים פריט, ולחצו על משבצת אחרת כדי להניח אותו. לחיצה על משבצת ריקה ברשת היצירה מניחה פריט אחד (וגם לחיצה ימנית מניחה פריט אחד). ${table ? "" : "ליצירת מכושים וחרבות צריך שולחן יצירה."}</p>
+    <div class="craft-area">
+      <div class="craft-grid size-${craftSize}">${craft}</div>
+      <div class="craft-arrow">←</div>
+      <div class="craft-result">${slotHtml(resultStack, `data-area="result"`)}</div>
+      <div class="cursor-box">${cursorStack ? slotHtml(cursorStack, `data-area="cursor"`) : `<span>ביד: כלום</span>`}${cursorStack ? `<span>ביד: ${itemName(cursorStack.id)}</span>` : ""}</div>
+    </div>
+    <h3>תיק</h3>
+    <div class="bag-grid">${bag}</div>
+    <h3>סרגל מהיר</h3>
+    <div class="bag-grid hotbar-grid">${bar}</div>
+    ${photoRow}
+    <p class="inv-counts">מסגרות שער: ${countItem(inv, PORTAL_FRAME)} · מפתחות: ${saveState.keys}</p>
+    <button type="button" id="btn-craft">יצירת מסגרת שער</button>
+    <details class="recipe-book" ${table ? "open" : ""}>
+      <summary>📖 ספר מתכונים</summary>
+      <ul class="recipes">${recipeBookHtml()}</ul>
+    </details>`;
+
   body.querySelector("#btn-craft").addEventListener("click", () => {
-    saveState.frames += 1;
-    showToast("נוצרה מסגרת שער");
+    const left = addItem(inv, PORTAL_FRAME, 1);
+    showToast(left ? "המלאי מלא" : "נוצרה מסגרת שער");
+    refreshHotbar();
     renderInventory(body);
     persist();
   });
-  const grid = body.querySelector(".inv-grid");
-  for (const id of ids) {
-    if (!BLOCKS[id]) continue;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "inv-item";
-    btn.innerHTML = `<img alt="" src="${iconFor(id)}"><span>${BLOCKS[id].name}</span>`;
+
+  body.querySelectorAll("[data-photo]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      hotbar[selected] = id;
-      setupHotbar();
-      selectSlot(selected);
-      closeOverlay();
+      const id = Number(btn.dataset.photo);
+      cursorStack = { id, n: 1 };
+      renderInventory(body);
     });
-    grid.append(btn);
-  }
+  });
+
+  body.querySelectorAll("[data-area]").forEach((btn) => {
+    const area = btn.dataset.area;
+    const i = Number(btn.dataset.i);
+    const act = (right) => {
+      if (area === "result") takeCraftResult(right);
+      else if (area === "cursor") return;
+      else clickSlot(area, i, right);
+      refreshHotbar();
+      renderInventory(body);
+    };
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      act(false);
+    });
+    btn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      act(true);
+    });
+  });
 }
 
 function renderCollection(body) {
@@ -1063,6 +1575,10 @@ async function boot() {
       get player() { return player; },
       get world() { return world; },
       get state() { return saveState; },
+      get inv() { return inv; },
+      selectSlot,
+      openOverlay,
+      closeOverlay,
       travelTo,
       findFrame: () => findFrame((x, y, z) => world.getBlock(x, y, z), Math.floor(player.x), Math.floor(player.y), Math.floor(player.z)),
     };

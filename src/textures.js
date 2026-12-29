@@ -226,6 +226,52 @@ function drawFrostLeaves(ctx, ox, oy, rand) {
   }
 }
 
+function drawOre(ctx, ox, oy, rand, base, speck, shine) {
+  fillNoise(ctx, ox, oy, rand, base);
+  const spots = [[3, 3], [10, 4], [6, 9], [12, 11], [2, 12]];
+  for (const [x, y] of spots) {
+    ctx.fillStyle = speck;
+    ctx.fillRect(ox + x, oy + y, 3, 2);
+    ctx.fillRect(ox + x + 1, oy + y - 1, 1, 4);
+    ctx.fillStyle = shine;
+    ctx.fillRect(ox + x + 1, oy + y, 1, 1);
+    if (rand() > 0.5) ctx.fillRect(ox + x, oy + y + 1, 1, 1);
+  }
+}
+
+function drawCoalOre(ctx, ox, oy, rand) {
+  drawOre(ctx, ox, oy, rand, ["#7d858f", "#6c737c", "#8d959e", "#5f666e"], "#1d1f22", "#3a3d42");
+}
+
+function drawIronOre(ctx, ox, oy, rand) {
+  drawOre(ctx, ox, oy, rand, ["#7d858f", "#6c737c", "#8d959e", "#5f666e"], "#c98a62", "#f0c3a0");
+}
+
+function drawCraftTop(ctx, ox, oy, rand) {
+  drawPlanks(ctx, ox, oy, rand);
+  ctx.fillStyle = "#4a2e18";
+  ctx.fillRect(ox + 2, oy + 2, 12, 1);
+  ctx.fillRect(ox + 2, oy + 13, 12, 1);
+  ctx.fillRect(ox + 2, oy + 2, 1, 12);
+  ctx.fillRect(ox + 13, oy + 2, 1, 12);
+  ctx.fillRect(ox + 7, oy + 3, 1, 10);
+  ctx.fillRect(ox + 3, oy + 7, 10, 1);
+  ctx.fillStyle = "#e8d39a";
+  ctx.fillRect(ox + 4, oy + 4, 2, 2);
+  ctx.fillRect(ox + 10, oy + 10, 2, 2);
+}
+
+function drawCraftSide(ctx, ox, oy, rand) {
+  drawPlanks(ctx, ox, oy, rand);
+  ctx.fillStyle = "#5a3a1c";
+  ctx.fillRect(ox + 3, oy + 3, 4, 7);
+  ctx.fillRect(ox + 9, oy + 4, 4, 3);
+  ctx.fillStyle = "#9aa2ab";
+  ctx.fillRect(ox + 4, oy + 3, 2, 2);
+  ctx.fillStyle = "#d7c27a";
+  ctx.fillRect(ox + 10, oy + 7, 1, 5);
+}
+
 const DRAWERS = [
   drawGrassTop,
   drawGrassSide,
@@ -255,6 +301,10 @@ const DRAWERS = [
   drawGift,
   drawChest,
   drawFrostLeaves,
+  drawCoalOre,
+  drawIronOre,
+  drawCraftTop,
+  drawCraftSide,
 ];
 
 export function createAtlasCanvas() {
