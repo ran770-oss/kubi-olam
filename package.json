@@ -2,7 +2,7 @@
   "name": "kubi-dan",
   "version": "1.0.0",
   "private": true,
-  "description": "קובי דן — משחק קוביות תלת־ממדי מקורי שרץ בדפדפן",
+  "description": "קובי דהן — משחק קוביות תלת־ממדי מקורי שרץ בדפדפן",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 4173",
