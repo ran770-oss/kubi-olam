@@ -5,6 +5,7 @@ import {
   COBBLE,
   CRAFT_TABLE,
   IRON_ORE,
+  DIAMOND_BLOCK,
   PHOTO_BASE,
   PLANKS,
   WOOD,
@@ -17,6 +18,16 @@ export const PICK_IRON = 203;
 export const SWORD_WOOD = 204;
 export const SWORD_STONE = 205;
 export const SWORD_IRON = 206;
+export const DIAMOND = 207;
+export const PICK_DIAMOND = 208;
+export const SWORD_DIAMOND = 209;
+export const MEAT = 210;
+export const WOOL = 211;
+export const FEATHER = 212;
+export const BONE = 213;
+export const DRAGON_EGG = 214;
+export const ARROW = 215;
+export const BUCKET = 216;
 
 export const STACK_MAX = 64;
 export const INV_SIZE = 36;
@@ -31,6 +42,16 @@ export const ITEMS = {
   [SWORD_WOOD]: { name: "חרב עץ", kind: "tool", tool: "sword", tier: 1, speed: 2, damage: 4, durability: 60, icon: { shape: "sword", color: "#b98a4a" } },
   [SWORD_STONE]: { name: "חרב אבן", kind: "tool", tool: "sword", tier: 2, speed: 2.5, damage: 5, durability: 132, icon: { shape: "sword", color: "#8d959e" } },
   [SWORD_IRON]: { name: "חרב ברזל", kind: "tool", tool: "sword", tier: 3, speed: 3, damage: 6, durability: 250, icon: { shape: "sword", color: "#e2e6ea" } },
+  [DIAMOND]: { name: "יהלום", kind: "gem" },
+  [PICK_DIAMOND]: { name: "מכוש יהלום", kind: "tool", tool: "pickaxe", tier: 4, speed: 8, durability: 600, icon: { shape: "pick", color: "#5fe3ee" } },
+  [SWORD_DIAMOND]: { name: "חרב יהלום", kind: "tool", tool: "sword", tier: 4, speed: 3.5, damage: 8, durability: 600, icon: { shape: "sword", color: "#5fe3ee" } },
+  [MEAT]: { name: "אוכל", kind: "food", food: 6 },
+  [WOOL]: { name: "צמר", kind: "material" },
+  [FEATHER]: { name: "נוצה", kind: "material" },
+  [BONE]: { name: "עצם", kind: "material" },
+  [DRAGON_EGG]: { name: "ביצת הדרקון", kind: "trophy" },
+  [ARROW]: { name: "חץ", kind: "material" },
+  [BUCKET]: { name: "דלי מים", kind: "bucket" },
 };
 
 export function isTool(id) {
@@ -182,6 +203,11 @@ export const RECIPES = [
   { out: [SWORD_WOOD, 1], shaped: ["P", "P", "S"], key: { P: PLANKS, S: STICK }, text: "2 קרשים ומקל מתחתיהם בטור ← חרב עץ" },
   { out: [SWORD_STONE, 1], shaped: ["C", "C", "S"], key: { C: COBBLE, S: STICK }, text: "2 חלוקי אבן ומקל מתחתיהם ← חרב אבן" },
   { out: [SWORD_IRON, 1], shaped: ["I", "I", "S"], key: { I: IRON_ORE, S: STICK }, text: "2 עפרות ברזל ומקל מתחתיהם ← חרב ברזל" },
+  { out: [PICK_DIAMOND, 1], shaped: ["DDD", ".S.", ".S."], key: { D: DIAMOND, S: STICK }, text: "3 יהלומים למעלה, 2 מקלות באמצע ← מכוש יהלום" },
+  { out: [SWORD_DIAMOND, 1], shaped: ["D", "D", "S"], key: { D: DIAMOND, S: STICK }, text: "2 יהלומים ומקל מתחתיהם ← חרב יהלום" },
+  { out: [DIAMOND_BLOCK, 1], shaped: ["DD", "DD"], key: { D: DIAMOND }, text: "4 יהלומים בריבוע 2×2 ← בלוק יהלום" },
+  { out: [DIAMOND, 4], shapeless: [DIAMOND_BLOCK], text: "בלוק יהלום ← 4 יהלומים" },
+  { out: [BUCKET, 1], shaped: ["I.I", ".I."], key: { I: IRON_ORE }, text: "3 עפרות ברזל בצורת V ← דלי מים (שופכים מים ליד לבה ומקבלים אבן לילה)" },
 ];
 
 function patternGrid(recipe) {

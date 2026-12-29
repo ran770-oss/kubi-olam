@@ -1,7 +1,7 @@
 // Original procedural pixel-art textures for קובי דהן. 32x32 tiles, drawn once into an atlas.
 const TILE = 32;
 const COLS = 8;
-const ROWS = 4;
+const ROWS = 6;
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -502,6 +502,72 @@ function drawCraftSide(ctx, ox, oy, rand) {
   rect(ctx, ox, oy, 22, 11, 2, 13, "#a0723a");
 }
 
+function drawDiamondOre(ctx, ox, oy, rand) {
+  drawOre(ctx, ox, oy, rand, "#1f7f8c", "#3fd0dc", "#8ff0f6", "#e8ffff");
+}
+
+function drawDiamondBlock(ctx, ox, oy, rand) {
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const edge = x < 2 || y < 2 || x > 29 || y > 29;
+      const d = Math.abs(x - 15.5) + Math.abs(y - 15.5);
+      let c = d < 6 ? "#b8fbff" : d < 12 ? "#6fe6ee" : "#3fc9d6";
+      if ((x + y) % 9 === 0) c = "#d8feff";
+      if (edge) c = x < 2 || y < 2 ? "#9ff2f7" : "#238f9e";
+      if (rand() > 0.95) c = "#ffffff";
+      put(ctx, ox, oy, x, y, c);
+    }
+  }
+}
+
+function drawNightstone(ctx, ox, oy, rand) {
+  paintNoise(ctx, ox, oy, rand, ["#0c0714", "#140c22", "#1c1230", "#24183c", "#2c1e48"], { grain: 0.45 });
+  for (let i = 0; i < 7; i++) {
+    const x = (rand() * 28) | 0;
+    const y = (rand() * 28) | 0;
+    put(ctx, ox, oy, x, y, "#6a4aa8");
+    put(ctx, ox, oy, x + 1, y, "#4a3278");
+    if (rand() > 0.5) put(ctx, ox, oy, x, y + 1, "#3a2660");
+  }
+}
+
+function drawGlowstone(ctx, ox, oy, rand) {
+  paintNoise(ctx, ox, oy, rand, ["#c88a2a", "#e0a83a", "#f0c050", "#ffd870", "#ffe8a0"], { grain: 0.5 });
+  for (let i = 0; i < 8; i++) {
+    const x = 1 + ((rand() * 28) | 0);
+    const y = 1 + ((rand() * 28) | 0);
+    rect(ctx, ox, oy, x, y, 3, 3, "#fff6c8");
+    put(ctx, ox, oy, x + 1, y + 1, "#ffffff");
+  }
+}
+
+function drawDragonFrame(ctx, ox, oy, rand) {
+  paintNoise(ctx, ox, oy, rand, ["#8f9278", "#a3a68a", "#b4b79a", "#c2c5a8"], { grain: 0.45 });
+  for (let i = 0; i < TILE; i++) {
+    put(ctx, ox, oy, i, 0, "#6f7258");
+    put(ctx, ox, oy, 0, i, "#6f7258");
+  }
+  rect(ctx, ox, oy, 12, 12, 8, 8, "#3a5a3a");
+  rect(ctx, ox, oy, 14, 14, 4, 4, "#1c2a1c");
+  put(ctx, ox, oy, 15, 15, "#9dff7a");
+}
+
+function drawDragonPortal(ctx, ox, oy, rand) {
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const star = rand() > 0.94;
+      const s = Math.sin(x * 0.3) * Math.cos(y * 0.25);
+      const c = star ? "rgba(255,255,255,0.95)" : s > 0.3 ? "rgba(40, 20, 70, 0.9)" : "rgba(12, 8, 28, 0.92)";
+      put(ctx, ox, oy, x, y, c);
+    }
+  }
+}
+
+function drawSkystone(ctx, ox, oy, rand) {
+  paintNoise(ctx, ox, oy, rand, ["#c9c49a", "#d6d1a8", "#e0dbb4", "#e8e3c0", "#d0cba2"], { grain: 0.45 });
+  speckles(ctx, ox, oy, rand, 10, ["#b8b388", "#f4f0d4"]);
+}
+
 const DRAWERS = [
   drawGrassTop,
   drawGrassSide,
@@ -535,6 +601,13 @@ const DRAWERS = [
   drawIronOre,
   drawCraftTop,
   drawCraftSide,
+  drawDiamondOre,
+  drawDiamondBlock,
+  drawNightstone,
+  drawGlowstone,
+  drawDragonFrame,
+  drawDragonPortal,
+  drawSkystone,
 ];
 
 let atlasCache = null;

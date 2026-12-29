@@ -20,7 +20,15 @@ import {
   tileFor,
 } from "./blocks.js";
 import {
+  DIAMOND,
+  MEAT,
   HOTBAR_SIZE,
+  WOOL,
+  FEATHER,
+  BONE,
+  ARROW,
+  BUCKET,
+  DRAGON_EGG,
   INV_SIZE,
   ITEMS,
   RECIPES,
@@ -54,7 +62,9 @@ import {
 } from "./collect.js";
 import { Player, raycast } from "./player.js";
 import { loadPhotoBlocks } from "./photos.js";
-import { buildReturnPortal, fillPortal, findFrame, portalAt } from "./portals.js";
+import { buildNightPortal, buildReturnPortal, fillDragonPortal, fillPortal, findDragonFrame, findFrame, portalAt } from "./portals.js";
+import { MOB_TYPES, groundBelow, makeDragonMesh, makeMobMesh, rayBox, rollDrops } from "./mobs.js";
+import { DRAGON_FRAME, DRAGON_PORTAL, NIGHTSTONE, GLOWSTONE } from "./blocks.js";
 import { clearWorld, loadWorld, saveWorld } from "./save.js";
 import { createAtlasCanvas, drawHotbarIcon } from "./textures.js";
 import { World } from "./world.js";
@@ -63,6 +73,8 @@ const WORLD_INFO = {
   meadow: { name: "עולם הדשא", next: "snow" },
   snow: { name: "עולם השלג", next: "lava" },
   lava: { name: "עולם הלבה", next: "meadow" },
+  fire: { name: "עולם האש", next: "meadow" },
+  dragon: { name: "עולם הדרקון", next: "fire" },
 };
 
 const canvas = document.getElementById("game");
@@ -222,7 +234,32 @@ function itemIcon(id) {
     ctx.fillStyle = color;
     ctx.fillRect(x * 2, y * 2, w * 2, h * 2);
   };
-  if (def.kind === "material") {
+  if (def.kind === "gem") {
+    const rows = [[6, 4], [4, 8], [3, 10], [4, 8], [5, 6], [6, 4], [7, 2]];
+    rows.forEach(([x, w], i) => px(x, 4 + i, w, 1, i < 2 ? "#b8fbff" : i < 5 ? "#4fd6e2" : "#2aa8b8"));
+    px(6, 5, 2, 1, "#ffffff");
+  } else if (def.kind === "food") {
+    for (let y = 4; y < 12; y++) for (let x = 3; x < 12; x++) if ((x - 7) ** 2 / 20 + (y - 8) ** 2 / 14 < 1) px(x, y, 1, 1, "#b5563a");
+    px(11, 10, 3, 2, "#f0e6d2");
+    px(13, 11, 2, 2, "#f0e6d2");
+    px(5, 6, 2, 1, "#d8806a");
+  } else if (def.kind === "trophy") {
+    for (let y = 2; y < 14; y++) for (let x = 4; x < 12; x++) if ((x - 8) ** 2 / 14 + (y - 8.5) ** 2 / 34 < 1) px(x, y, 1, 1, (x + y) % 3 === 0 ? "#3a2a5a" : "#5a3f86");
+    px(6, 5, 2, 2, "#9dff7a");
+  } else if (id === WOOL) {
+    for (let y = 4; y < 12; y++) for (let x = 3; x < 13; x++) px(x, y, 1, 1, (x * 3 + y) % 4 === 0 ? "#d8d8d8" : "#f4f4f4");
+  } else if (id === FEATHER) {
+    for (let i = 0; i < 10; i++) { px(4 + i, 12 - i, 1, 1, "#ffffff"); px(5 + i, 12 - i, 1, 1, "#dfe6ee"); }
+  } else if (id === BONE) {
+    px(4, 10, 8, 2, "#efe8d0"); px(3, 9, 2, 2, "#efe8d0"); px(3, 11, 2, 2, "#efe8d0"); px(11, 9, 2, 2, "#efe8d0"); px(11, 11, 2, 2, "#efe8d0");
+  } else if (id === BUCKET) {
+    px(4, 5, 8, 8, "#9aa2ab");
+    px(5, 6, 6, 6, "#3a86d8");
+    px(3, 4, 10, 1, "#c8ced6");
+  } else if (id === ARROW) {
+    for (let i = 0; i < 10; i++) px(3 + i, 12 - i, 1, 1, "#9a6840");
+    px(12, 2, 2, 2, "#c8ced6"); px(3, 11, 2, 1, "#ffffff");
+  } else if (def.kind === "material") {
     // stick
     for (let i = 0; i < 11; i++) {
       px(3 + i, 12 - i, 1, 1, i % 3 === 0 ? "#6e4526" : "#9a6840");
@@ -342,13 +379,18 @@ function applyDayNight(dt) {
   let sky = new THREE.Color().setHSL(0.58, 0.45, 0.18 + day * 0.42);
   if (currentWorldId === "snow") sky = new THREE.Color().setHSL(0.55, 0.25, 0.55 + day * 0.25);
   if (currentWorldId === "lava") sky = new THREE.Color().setHSL(0.02, 0.55, 0.08 + day * 0.12);
+  if (currentWorldId === "fire") sky = new THREE.Color(0x3a0c0c);
+  if (currentWorldId === "dragon") sky = new THREE.Color(0x070512);
   if (currentWorldId === "meadow" && sunY < 0.15) sky.lerp(new THREE.Color(0xf0a36a), THREE.MathUtils.clamp(0.15 - sunY, 0, 0.35));
-  if (sunY < -0.05 && currentWorldId !== "lava") sky.set(currentWorldId === "snow" ? 0x152033 : 0x0b1424);
+  if (sunY < -0.05 && currentWorldId !== "lava" && currentWorldId !== "fire" && currentWorldId !== "dragon") sky.set(currentWorldId === "snow" ? 0x152033 : 0x0b1424);
+  if (currentWorldId === "fire") sky = new THREE.Color(0x5a1612);
+  if (currentWorldId === "dragon") sky = new THREE.Color(0x120c24);
   scene.background = sky;
   scene.fog.color.copy(sky);
-  sun.intensity = currentWorldId === "lava" ? 0.35 + day * 0.4 : 0.15 + day * 0.95;
-  hemi.intensity = 0.25 + day * 0.7;
-  ambient.intensity = currentWorldId === "lava" ? 0.22 : 0.08 + day * 0.16;
+  const dim = currentWorldId === "fire" || currentWorldId === "dragon";
+  sun.intensity = currentWorldId === "lava" ? 0.35 + day * 0.4 : dim ? 0.55 : 0.15 + day * 0.95;
+  hemi.intensity = dim ? 0.7 : 0.25 + day * 0.7;
+  ambient.intensity = currentWorldId === "lava" ? 0.22 : dim ? 0.28 : 0.08 + day * 0.16;
 }
 
 async function startGame({ fresh }) {
@@ -474,6 +516,7 @@ function disposeWorld() {
 
 function loadDimension(id) {
   currentWorldId = id;
+  if (typeof clearMobs === "function") clearMobs();
   const atlas = createAtlasCanvas();
   const texture = new THREE.CanvasTexture(atlas);
   texture.magFilter = THREE.NearestFilter;
@@ -521,6 +564,7 @@ function loop(now) {
     updateCamera();
     updateTarget(dt);
     updateCollectibles(dt);
+    updateMobs(dt);
     maybeTravel(dt);
     const chunkKey = `${Math.floor(player.x / 16)},${Math.floor(player.z / 16)},${currentWorldId}`;
     if (chunkKey !== lastCollectChunk) {
@@ -681,6 +725,11 @@ function finishMining(target) {
 }
 
 function updateMining(dt, hit) {
+  if ((breakHeld || pendingBreak) && !paused && !overlay && tryAttack()) {
+    pendingBreak = false;
+    resetMining();
+    return;
+  }
   const holding = breakHeld || pendingBreak;
   if (!holding || !hit || paused || overlay) {
     if (mineTarget || mineProgress) resetMining();
@@ -737,6 +786,10 @@ function updateTarget(dt) {
     if (fresh) placeCharacter(hit);
     return;
   }
+  if (fresh && tryEat()) {
+    placeLatch = true;
+    return;
+  }
   if (hit && hit.id === CRAFT_TABLE) {
     placeLatch = true;
     if (fresh) openOverlay("table");
@@ -751,6 +804,19 @@ function updateTarget(dt) {
   const stack = heldStack();
   if (!stack) return;
   const id = stack.id;
+  if (id === BUCKET) {
+    const bx = hit.nx;
+    const by = hit.ny;
+    const bz = hit.nz;
+    const cur = world.getBlock(bx, by, bz);
+    if (cur === AIR || cur === WATER) {
+      if (cur === AIR) world.setBlock(bx, by, bz, WATER);
+      convertLavaNear(bx, by, bz);
+      actionCooldown = 0.3;
+      persist();
+    }
+    return;
+  }
   if (!isPlaceableItem(id)) return;
   const tx = hit.nx;
   const ty = hit.ny;
@@ -758,6 +824,7 @@ function updateTarget(dt) {
   const current = world.getBlock(tx, ty, tz);
   if ((current === AIR || current === WATER || current === LAVA) && !player.intersectsBlock(tx, ty, tz) && isSolid(id)) {
     world.setBlock(tx, ty, tz, id);
+    if (id === WATER || id === LAVA) convertLavaNear(tx, ty, tz);
     if (!isPhoto(id)) {
       stack.n -= 1;
       if (stack.n <= 0) inv[selected] = null;
@@ -1080,8 +1147,11 @@ function activateFrame(frame) {
     return true;
   }
   const cells = fillPortal(world, frame);
-  slice.portals.push({ ...frame, cells, dest: WORLD_INFO[currentWorldId].next });
-  showToast(`השער נפתח אל ${WORLD_INFO[WORLD_INFO[currentWorldId].next].name}`);
+  let dest = WORLD_INFO[currentWorldId].next;
+  if (frame.night > 0) dest = currentWorldId === "fire" ? "meadow" : "fire";
+  else if (currentWorldId === "fire" || currentWorldId === "dragon") dest = "meadow";
+  slice.portals.push({ ...frame, cells, dest });
+  showToast(`השער נפתח אל ${WORLD_INFO[dest].name}`);
   beep(520);
   persist();
   return true;
@@ -1093,6 +1163,14 @@ function tryActivatePortal(hit) {
     [hit.nx, hit.ny, hit.nz],
   ];
   for (const [x, y, z] of probes) {
+    const dragon = findDragonFrame((bx, by, bz) => world.getBlock(bx, by, bz), x, y, z);
+    if (dragon) {
+      fillDragonPortal(world, dragon);
+      showToast("שער הדרקון נפתח! היכנסו בזהירות");
+      beep(420);
+      persist();
+      return true;
+    }
     const frame = findFrame((bx, by, bz) => world.getBlock(bx, by, bz), x, y, z);
     if (frame) return activateFrame(frame);
   }
@@ -1132,7 +1210,12 @@ function maybeTravel(dt) {
     const x = Math.floor(player.x);
     const y = Math.floor(player.y + dy);
     const z = Math.floor(player.z);
-    if (world.getBlock(x, y, z) !== PORTAL) continue;
+    const id = world.getBlock(x, y, z);
+    if (id !== PORTAL && id !== DRAGON_PORTAL) continue;
+    if (id === DRAGON_PORTAL) {
+      travelTo(currentWorldId === "dragon" ? "fire" : "dragon");
+      return;
+    }
     const portal = portalAt(slice.portals || [], x, y, z);
     travelTo(portal?.dest || WORLD_INFO[currentWorldId].next);
     return;
@@ -1148,12 +1231,33 @@ function travelTo(dest) {
   world.updateAround(0, 0);
   const spawn = world.findSpawn();
   const slice = worldSlice(dest);
+  if (dest === "dragon") {
+    const spot = dragonIslandSpawn();
+    if (saveState.dragonDefeated) buildDragonExit();
+    player.x = spot.x;
+    player.y = spot.y;
+    player.z = spot.z;
+    player.vx = player.vy = player.vz = 0;
+    world.updateAround(player.x, player.z);
+    portalCooldown = 2.2;
+    lastCollectChunk = "";
+    refreshCollectibles();
+    refreshStatus();
+    showToast("הגעת אל עולם הדרקון! היזהרו מהדרקון");
+    persist();
+    return;
+  }
   if (!slice.portals.length) {
     const px = Math.floor(spawn.x);
     const pz = Math.floor(spawn.z) + 3;
     const py = world.heightAt(px, pz) + 1;
-    const built = buildReturnPortal(world, px, py, pz);
-    slice.portals.push({ ...built, dest: from });
+    if (dest === "fire" || from === "fire") {
+      const built = buildNightPortal(world, px, py, pz);
+      slice.portals.push({ ...built, dest: dest === "fire" ? "meadow" : from, night: 1 });
+    } else {
+      const built = buildReturnPortal(world, px, py, pz);
+      slice.portals.push({ ...built, dest: from });
+    }
   }
   const back = slice.portals[0];
   player.x = back.ox + 1.5;
@@ -1188,7 +1292,8 @@ function openGift(hit, alreadyRemoved = false) {
     saveState.tokens += gain;
     message = `המתנה נפתחה: ${gain} טוקנים`;
   } else if (roll < 0.58) {
-    saveState.frames += 4;
+    addItem(inv, PORTAL_FRAME, 4);
+    refreshHotbar();
     message = "המתנה נפתחה: 4 מסגרות שער";
   } else if (roll < 0.78) {
     const rare = currentWorldId === "lava" ? REDROCK : currentWorldId === "snow" ? ICE : GLASS;
@@ -1204,6 +1309,24 @@ function openGift(hit, alreadyRemoved = false) {
       saveState.tokens += 6;
       message = "המתנה נפתחה: 6 טוקנים";
     }
+  }
+  if (hit.id === CHEST) {
+    const bonus = [];
+    if (currentWorldId === "fire") {
+      addItem(inv, GLOWSTONE, 3);
+      bonus.push("3 אבנים זוהרות");
+    } else {
+      addItem(inv, NIGHTSTONE, 3);
+      addItem(inv, PORTAL_FRAME, 4);
+      bonus.push("3 אבני לילה ו־4 מסגרות שער");
+      if (Math.random() < 0.35) {
+        addItem(inv, DIAMOND, 1);
+        bonus.push("יהלום");
+      }
+    }
+    addItem(inv, MEAT, 2);
+    refreshHotbar();
+    message += ` + ${bonus.join(", ")} ואוכל`;
   }
   burst(scene, hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, 0xf2d36b);
   beep(740);
@@ -1519,6 +1642,15 @@ function renderInventory(body) {
     <details class="recipe-book" ${table ? "open" : ""}>
       <summary>📖 ספר מתכונים</summary>
       <ul class="recipes">${recipeBookHtml()}</ul>
+      <h4>רמזים להרפתקה</h4>
+      <ul class="recipes adventure-hints">
+        <li>💎 יהלומים: עפרת יהלום נמצאת עמוק מתחת לאדמה, וצריך מכוש ברזל כדי לחצוב אותה. מיהלומים יוצרים מכוש וחרב יהלום, שהם מהירים ועמידים יותר.</li>
+        <li>🌑 אבן לילה: נמצאת ליד שערי תהודה הרוסים בשדות, או נוצרת כששופכים מים מדלי מים ליד לבה.</li>
+        <li>🔥 עולם האש: משלימים שער הרוס עם אבני לילה או מסגרות שער, ומפעילים אותו. בצד השני יש שער חזרה.</li>
+        <li>🐉 עולם הדרקון: בעולם האש יש מגדל עם שער דרקון. עוברים בו ונלחמים בדרקון הסער עם חרב. אחרי הניצחון מקבלים את ביצת הדרקון ונפתח שער הביתה.</li>
+        <li>🐷 חיות: חזירון, כבשון, פרון ותרנגולון מסתובבים בשדות ומשאירים אוכל, צמר ונוצות.</li>
+        <li>🌙 לילה: בלילה מופיעים הולך הלילה, המתפוצץ, קשת העצמות והצל הגבוה. ביום הם נשרפים. אוכלים אוכל בלחיצה ימנית כדי למלא לבבות.</li>
+      </ul>
     </details>`;
 
   body.querySelector("#btn-craft").addEventListener("click", () => {
@@ -1581,10 +1713,655 @@ function renderCollection(body) {
 }
 
 function renderWorlds(body) {
-  const rows = Object.entries(WORLD_INFO)
+  const entries = Object.entries(WORLD_INFO);
+  const known = entries.filter(([id]) => id === currentWorldId || saveState.worlds[id] || id === "meadow" || id === "snow" || id === "lava");
+  const rows = known
     .map(([id, info]) => `<li>${info.name}${id === currentWorldId ? " — כאן" : saveState.worlds[id] ? " — ביקרתם" : ""}</li>`)
     .join("");
-  body.innerHTML = `<h2>עולמות</h2><p>אתם נמצאים ב${WORLD_INFO[currentWorldId].name}.</p><ul>${rows}</ul><p>מעבר בין עולמות נעשה דרך שערי תהודה.</p>`;
+  const hidden = entries.length - known.length;
+  body.innerHTML = `<h2>עולמות</h2><p>אתם נמצאים ב${WORLD_INFO[currentWorldId].name}.</p><ul>${rows}</ul>${hidden ? `<p>יש עוד ${hidden} עולמות שעדיין לא גיליתם…</p>` : ""}<p>מעבר בין עולמות נעשה דרך שערי תהודה. שער עם אבן לילה מוביל אל עולם האש, ושער הדרקון במגדל שבעולם האש מוביל אל עולם הדרקון.</p>`;
+}
+
+// ---------- Health, food, creatures, night monsters and the dragon ----------
+const MAX_HP = 20;
+let mobs = [];
+let projectiles = [];
+let dragon = null;
+let attackCooldown = 0;
+let hurtCooldown = 0;
+let spawnTimer = 0;
+let regenTimer = 0;
+let mobSeq = 1;
+
+function isNight() {
+  const sunY = Math.sin(dayTime * Math.PI * 2);
+  return sunY < -0.05;
+}
+
+function hp() {
+  if (!saveState) return MAX_HP;
+  if (!Number.isFinite(saveState.hp)) saveState.hp = MAX_HP;
+  return saveState.hp;
+}
+
+function renderHearts() {
+  const el = document.getElementById("hearts");
+  if (!el) return;
+  const value = hp();
+  let html = "";
+  for (let i = 0; i < 10; i++) {
+    const v = value - i * 2;
+    html += `<span class="heart ${v >= 2 ? "full" : v === 1 ? "half" : "empty"}">♥</span>`;
+  }
+  el.innerHTML = html;
+  el.hidden = !playing;
+  const clock = document.getElementById("day-clock");
+  if (clock) {
+    clock.textContent = currentWorldId === "dragon" ? "🌌 שמיים אפלים" : currentWorldId === "fire" ? "🔥 עולם האש" : isNight() ? "🌙 לילה" : "☀️ יום";
+    clock.hidden = !playing;
+  }
+}
+
+function hurtPlayer(amount, sourceX, sourceZ) {
+  if (!player || hurtCooldown > 0 || hp() <= 0) return;
+  saveState.hp = Math.max(0, hp() - amount);
+  hurtCooldown = 0.8;
+  beep(180);
+  const flash = document.getElementById("hurt-flash");
+  if (flash) {
+    flash.hidden = false;
+    setTimeout(() => { flash.hidden = true; }, 180);
+  }
+  if (sourceX !== undefined) {
+    const dx = player.x - sourceX;
+    const dz = player.z - sourceZ;
+    const len = Math.hypot(dx, dz) || 1;
+    player.x += (dx / len) * 0.6;
+    player.z += (dz / len) * 0.6;
+    player.vy = Math.max(player.vy, 4);
+  }
+  renderHearts();
+  if (saveState.hp <= 0) respawnPlayer();
+}
+
+function respawnPlayer() {
+  showToast("נפלתם! חוזרים לנקודת ההתחלה");
+  if (currentWorldId !== "meadow") {
+    travelTo("meadow");
+  }
+  world.updateAround(0, 0);
+  const spawn = world.findSpawn();
+  player.x = spawn.x;
+  player.y = spawn.y;
+  player.z = spawn.z;
+  player.vy = 0;
+  saveState.hp = MAX_HP;
+  clearMobs();
+  renderHearts();
+  persist();
+}
+
+function heldDamage() {
+  const held = heldStack();
+  const def = held && ITEMS[held.id];
+  return def?.tool === "sword" ? def.damage : 1;
+}
+
+function mobBox(m) {
+  const def = MOB_TYPES[m.type];
+  if (m.type === "dragon") {
+    return { minX: m.x - 2.2, maxX: m.x + 2.2, minY: m.y - 1.2, maxY: m.y + 1.4, minZ: m.z - 5.2, maxZ: m.z + 5.2 };
+  }
+  return { minX: m.x - def.w / 2, maxX: m.x + def.w / 2, minY: m.y, maxY: m.y + def.h, minZ: m.z - def.w / 2, maxZ: m.z + def.w / 2 };
+}
+
+function lookDir() {
+  return {
+    x: -Math.sin(player.yaw) * Math.cos(player.pitch),
+    y: -Math.sin(player.pitch),
+    z: -Math.cos(player.yaw) * Math.cos(player.pitch),
+  };
+}
+
+function mobInSight(maxDist = 4) {
+  const eye = player.eye();
+  const dir = lookDir();
+  const blockHit = raycast(world, eye, player.yaw, player.pitch, maxDist);
+  let blockDist = maxDist;
+  if (blockHit) blockDist = Math.hypot(blockHit.x + 0.5 - eye.x, blockHit.y + 0.5 - eye.y, blockHit.z + 0.5 - eye.z) - 0.5;
+  let best = null;
+  let bestD = Math.min(maxDist, blockDist + 0.6);
+  const candidates = dragon && !dragon.dead ? [...mobs, dragon] : mobs;
+  for (const m of candidates) {
+    if (m.dead) continue;
+    const d = rayBox(eye, dir, mobBox(m), maxDist + 3);
+    if (d !== null && d < bestD) {
+      best = m;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+function hitMob(m) {
+  const dmg = heldDamage();
+  m.hp -= dmg;
+  m.hurt = 0.25;
+  m.flee = 3;
+  const dx = m.x - player.x;
+  const dz = m.z - player.z;
+  const len = Math.hypot(dx, dz) || 1;
+  m.kx = (dx / len) * 5;
+  m.kz = (dz / len) * 5;
+  m.vy = Math.max(m.vy || 0, 3);
+  beep(300);
+  const held = heldStack();
+  if (held && isTool(held.id)) {
+    if (wearTool(inv, selected)) showToast(`${itemName(held.id)} נשבר!`);
+    refreshHotbar();
+  }
+  if (m.type === "shadow" && Math.random() < 0.5) teleportShadow(m);
+  if (m.hp <= 0) killMob(m);
+  if (m.type === "dragon") updateDragonBar();
+}
+
+function killMob(m) {
+  m.dead = true;
+  burst(scene, m.x, m.y + 0.8, m.z, 0xffffff);
+  if (m.type === "dragon") {
+    defeatDragon();
+    return;
+  }
+  for (const [id, n] of rollDrops(m.type)) addItem(inv, id, n);
+  refreshHotbar();
+}
+
+function removeMobMesh(m) {
+  if (!m.mesh) return;
+  scene.remove(m.mesh);
+  m.mesh.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) obj.material.dispose();
+  });
+}
+
+function clearMobs() {
+  for (const m of mobs) removeMobMesh(m);
+  mobs = [];
+  for (const p of projectiles) scene.remove(p.mesh);
+  projectiles = [];
+  if (dragon) {
+    removeMobMesh(dragon);
+    dragon = null;
+  }
+  updateDragonBar();
+}
+
+function spawnMob(type, x, y, z) {
+  const mesh = type === "dragon" ? makeDragonMesh() : makeMobMesh(type);
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+  const m = { id: mobSeq++, type, x, y, z, yaw: Math.random() * Math.PI * 2, hp: MOB_TYPES[type].hp, vy: 0, timer: Math.random() * 2, mesh, hurt: 0, kx: 0, kz: 0, attack: 0, fuse: 0, age: 0 };
+  if (type === "dragon") dragon = m;
+  else mobs.push(m);
+  return m;
+}
+
+function surfaceSpot(minR, maxR) {
+  for (let tries = 0; tries < 8; tries++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = minR + Math.random() * (maxR - minR);
+    const x = player.x + Math.cos(a) * r;
+    const z = player.z + Math.sin(a) * r;
+    const y = groundBelow(world, x, z, player.y + 4);
+    if (y === null) continue;
+    const ground = world.getBlock(Math.floor(x), y - 1, Math.floor(z));
+    if (ground === WATER || ground === LAVA) continue;
+    if (world.getBlock(Math.floor(x), y, Math.floor(z)) !== AIR) continue;
+    return { x, y, z };
+  }
+  return null;
+}
+
+function trySpawnMobs(dt) {
+  spawnTimer -= dt;
+  if (spawnTimer > 0) return;
+  spawnTimer = 3;
+  if (currentWorldId === "dragon") return;
+  const passive = mobs.filter((m) => MOB_TYPES[m.type].passive).length;
+  const hostile = mobs.length - passive;
+  const meadowLike = currentWorldId === "meadow" || currentWorldId === "snow";
+  if (meadowLike && !isNight() && passive < 6) {
+    const spot = surfaceSpot(10, 28);
+    if (spot) {
+      const types = ["pig", "sheep", "cow", "chicken"];
+      spawnMob(types[Math.floor(Math.random() * types.length)], spot.x, spot.y, spot.z);
+    }
+  }
+  const nightOk = isNight() || currentWorldId === "fire";
+  if (nightOk && hostile < 6) {
+    const spot = surfaceSpot(12, 26);
+    if (spot) {
+      const types = currentWorldId === "fire" ? ["walker", "boomer", "shadow"] : ["walker", "walker", "boomer", "archer", "shadow"];
+      spawnMob(types[Math.floor(Math.random() * types.length)], spot.x, spot.y, spot.z);
+    }
+  }
+}
+
+function moveMob(m, dt, speed) {
+  const def = MOB_TYPES[m.type];
+  const nx = m.x + Math.sin(m.yaw) * speed * dt + m.kx * dt;
+  const nz = m.z + Math.cos(m.yaw) * speed * dt + m.kz * dt;
+  m.kx *= 0.85;
+  m.kz *= 0.85;
+  const gy = groundBelow(world, nx, nz, m.y);
+  if (gy !== null && gy - m.y <= 1.05 && gy > m.y - 4) {
+    m.x = nx;
+    m.z = nz;
+    if (gy > m.y) m.y = gy;
+  }
+  // gravity
+  const below = groundBelow(world, m.x, m.z, m.y);
+  if (below !== null && m.y > below) {
+    m.vy -= 24 * dt;
+    m.y = Math.max(below, m.y + m.vy * dt);
+  } else if (below !== null) {
+    m.y = below;
+    m.vy = 0;
+  }
+  void def;
+}
+
+function faceTowards(m, x, z) {
+  m.yaw = Math.atan2(x - m.x, z - m.z);
+}
+
+function teleportShadow(m) {
+  for (let i = 0; i < 6; i++) {
+    const x = m.x + (Math.random() - 0.5) * 16;
+    const z = m.z + (Math.random() - 0.5) * 16;
+    const y = groundBelow(world, x, z, m.y);
+    if (y === null) continue;
+    burst(scene, m.x, m.y + 1.5, m.z, 0xc070ff);
+    m.x = x;
+    m.y = y;
+    m.z = z;
+    return;
+  }
+}
+
+function explode(x, y, z, radius) {
+  burst(scene, x, y, z, 0xffa040);
+  beep(90);
+  for (let dx = -radius; dx <= radius; dx++) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dz = -radius; dz <= radius; dz++) {
+        if (dx * dx + dy * dy + dz * dz > radius * radius + 0.5) continue;
+        const bx = Math.floor(x) + dx;
+        const by = Math.floor(y) + dy;
+        const bz = Math.floor(z) + dz;
+        const id = world.getBlock(bx, by, bz);
+        if (id === AIR || id === BEDROCK || id === DRAGON_FRAME || !Number.isFinite(BLOCKS[id]?.hardness ?? 1)) continue;
+        world.setBlock(bx, by, bz, AIR);
+      }
+    }
+  }
+  const d = Math.hypot(player.x - x, player.y + 1 - y, player.z - z);
+  if (d < radius + 2.5) hurtPlayer(Math.round(10 * (1 - d / (radius + 2.5))) + 1, x, z);
+  persist();
+}
+
+function shootArrow(m) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.6), new THREE.MeshBasicMaterial({ color: 0xd8c8a0 }));
+  const sx = m.x;
+  const sy = m.y + 1.5;
+  const sz = m.z;
+  const tx = player.x;
+  const ty = player.y + 1.0;
+  const tz = player.z;
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const dz = tz - sz;
+  const len = Math.hypot(dx, dy, dz) || 1;
+  const speed = 16;
+  mesh.position.set(sx, sy, sz);
+  mesh.lookAt(tx, ty, tz);
+  scene.add(mesh);
+  projectiles.push({ mesh, x: sx, y: sy, z: sz, vx: (dx / len) * speed, vy: (dy / len) * speed + len * 0.15, vz: (dz / len) * speed, life: 4 });
+  beep(700);
+}
+
+function updateProjectiles(dt) {
+  for (const p of projectiles) {
+    p.life -= dt;
+    p.vy -= 6 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.z += p.vz * dt;
+    p.mesh.position.set(p.x, p.y, p.z);
+    if (isSolid(world.getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)))) p.life = 0;
+    if (Math.abs(p.x - player.x) < 0.5 && Math.abs(p.z - player.z) < 0.5 && p.y > player.y && p.y < player.y + 1.8) {
+      hurtPlayer(2, p.x - p.vx, p.z - p.vz);
+      p.life = 0;
+    }
+  }
+  projectiles = projectiles.filter((p) => {
+    if (p.life > 0) return true;
+    scene.remove(p.mesh);
+    p.mesh.geometry.dispose();
+    p.mesh.material.dispose();
+    return false;
+  });
+}
+
+function updateMobs(dt) {
+  attackCooldown = Math.max(0, attackCooldown - dt);
+  hurtCooldown = Math.max(0, hurtCooldown - dt);
+  if (!player || !world) return;
+  trySpawnMobs(dt);
+  const day = !isNight() && currentWorldId !== "fire" && currentWorldId !== "dragon";
+  for (const m of mobs) {
+    m.age += dt;
+    m.hurt = Math.max(0, m.hurt - dt);
+    m.attack = Math.max(0, m.attack - dt);
+    const def = MOB_TYPES[m.type];
+    const dx = player.x - m.x;
+    const dz = player.z - m.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 60 || m.y < -5) {
+      m.dead = true;
+      continue;
+    }
+    if (!def.passive && day) {
+      // night monsters burn away in daylight
+      m.burn = (m.burn || 0) + dt;
+      if (m.burn > 2.5) {
+        burst(scene, m.x, m.y + 1, m.z, 0xff8030);
+        m.dead = true;
+        continue;
+      }
+    }
+    let speed = 0;
+    if (def.passive) {
+      m.flee = Math.max(0, (m.flee || 0) - dt);
+      if (m.flee > 0) {
+        faceTowards(m, m.x - dx, m.z - dz);
+        speed = def.speed * 1.8;
+      } else {
+        m.timer -= dt;
+        if (m.timer <= 0) {
+          m.timer = 2 + Math.random() * 4;
+          m.walking = Math.random() > 0.35;
+          m.yaw = Math.random() * Math.PI * 2;
+        }
+        speed = m.walking ? def.speed : 0;
+      }
+    } else if (m.type === "archer") {
+      if (dist > 9) {
+        faceTowards(m, player.x, player.z);
+        speed = def.speed;
+      } else if (dist < 5) {
+        faceTowards(m, m.x - dx, m.z - dz);
+        speed = def.speed * 0.8;
+      } else {
+        faceTowards(m, player.x, player.z);
+      }
+      if (dist < 14 && m.attack <= 0) {
+        m.attack = 2.2;
+        shootArrow(m);
+      }
+    } else if (m.type === "boomer") {
+      faceTowards(m, player.x, player.z);
+      speed = def.speed;
+      if (dist < 2.6) {
+        m.fuse += dt;
+        if (m.fuse > 1.4) {
+          m.dead = true;
+          explode(m.x, m.y + 0.8, m.z, 2);
+          continue;
+        }
+      } else {
+        m.fuse = Math.max(0, m.fuse - dt * 2);
+      }
+      if (dist > 24) speed = 0;
+    } else {
+      // walker and shadow chase
+      if (dist < 28) {
+        faceTowards(m, player.x, player.z);
+        speed = def.speed;
+      }
+      if (m.type === "shadow") {
+        m.timer -= dt;
+        if (m.timer <= 0) {
+          m.timer = 4 + Math.random() * 4;
+          if (dist > 6) teleportShadow(m);
+        }
+      }
+      if (dist > 28) speed = 0;
+    }
+    moveMob(m, dt, speed);
+    if (!def.passive && m.type !== "archer" && m.type !== "boomer" && dist < 1.5 && Math.abs(player.y - m.y) < 2.2 && m.attack <= 0) {
+      m.attack = 1.2;
+      hurtPlayer(def.damage, m.x, m.z);
+    }
+    m.mesh.position.set(m.x, m.y, m.z);
+    m.mesh.rotation.y = m.yaw + Math.PI;
+    const legs = m.mesh.userData.legs || [];
+    m.walkPhase = (m.walkPhase || 0) + dt * speed * 4;
+    legs.forEach((l, i) => { l.rotation.x = speed > 0 ? Math.sin(m.walkPhase + (i % 2) * Math.PI) * 0.6 : 0; });
+    const flash = m.hurt > 0;
+    const puff = m.type === "boomer" && m.fuse > 0 ? 1 + Math.sin(performance.now() / 50) * 0.08 + m.fuse * 0.15 : 1;
+    m.mesh.scale.setScalar(puff);
+    m.mesh.traverse((obj) => {
+      if (obj.material && obj.material.emissive) obj.material.emissive.setHex(flash ? 0xaa2222 : m.type === "boomer" && m.fuse > 0 && Math.floor(performance.now() / 120) % 2 ? 0x888888 : 0x000000);
+    });
+  }
+  for (const m of mobs) if (m.dead) removeMobMesh(m);
+  mobs = mobs.filter((m) => !m.dead);
+  updateProjectiles(dt);
+  updateDragon(dt);
+
+  // health regeneration
+  if (hp() < MAX_HP && hp() > 0) {
+    regenTimer += dt;
+    if (regenTimer > 6) {
+      regenTimer = 0;
+      saveState.hp = Math.min(MAX_HP, hp() + 1);
+    }
+  }
+  renderHearts();
+
+  // lava hurts
+  if (world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.3), Math.floor(player.z)) === LAVA) hurtPlayer(2);
+
+  // fall off the dragon island
+  if (currentWorldId === "dragon" && player.y < 2) {
+    const spot = dragonIslandSpawn();
+    player.x = spot.x;
+    player.y = spot.y;
+    player.z = spot.z;
+    player.vy = 0;
+    hurtPlayer(2);
+  }
+}
+
+function dragonIslandSpawn() {
+  world.updateAround(0, 30);
+  const y = groundBelow(world, 0.5, 30.5, 50) || 26;
+  return { x: 0.5, y: y + 0.1, z: 30.5 };
+}
+
+function updateDragonBar() {
+  const bar = document.getElementById("boss-bar");
+  if (!bar) return;
+  if (!dragon || dragon.dead || currentWorldId !== "dragon") {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  bar.querySelector("div").style.width = `${Math.max(0, (dragon.hp / MOB_TYPES.dragon.hp) * 100)}%`;
+}
+
+function ensureDragon() {
+  if (currentWorldId !== "dragon" || dragon || saveState.dragonDefeated) return;
+  spawnMob("dragon", 0, 36, -10);
+  dragon.angle = 0;
+  dragon.mode = "circle";
+  dragon.modeTimer = 6;
+  updateDragonBar();
+}
+
+function updateDragon(dt) {
+  if (currentWorldId !== "dragon") {
+    if (dragon) {
+      removeMobMesh(dragon);
+      dragon = null;
+    }
+    updateDragonBar();
+    return;
+  }
+  ensureDragon();
+  if (!dragon) return;
+  const d = dragon;
+  d.hurt = Math.max(0, d.hurt - dt);
+  d.modeTimer -= dt;
+  const px = player.x;
+  const pz = player.z;
+  if (d.mode === "circle") {
+    d.angle += dt * 0.45;
+    const tx = Math.cos(d.angle) * 24;
+    const tz = Math.sin(d.angle) * 24;
+    d.x += (tx - d.x) * Math.min(1, dt * 1.5);
+    d.z += (tz - d.z) * Math.min(1, dt * 1.5);
+    d.y += (36 + Math.sin(d.angle * 2) * 2 - d.y) * Math.min(1, dt * 2);
+    d.yaw = Math.atan2(-Math.sin(d.angle), Math.cos(d.angle)) + Math.PI;
+    if (d.modeTimer <= 0) {
+      d.mode = "swoop";
+      d.modeTimer = 4;
+      d.swooped = false;
+      showToast("הדרקון צולל!");
+    }
+  } else {
+    const tx = px;
+    const ty = player.y + 1.5;
+    const tz = pz;
+    const dx = tx - d.x;
+    const dy = ty - d.y;
+    const dz = tz - d.z;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const speed = 11;
+    d.x += (dx / len) * speed * dt;
+    d.y += (dy / len) * speed * dt;
+    d.z += (dz / len) * speed * dt;
+    d.yaw = Math.atan2(dx, dz) + Math.PI;
+    if (!d.swooped && len < 3.5) {
+      d.swooped = true;
+      hurtPlayer(MOB_TYPES.dragon.damage, d.x, d.z);
+    }
+    if (d.modeTimer <= 0 || (d.swooped && len < 3)) {
+      d.mode = "circle";
+      d.modeTimer = 7;
+      d.angle = Math.atan2(d.z, d.x);
+    }
+  }
+  // knockback from hits
+  d.x += d.kx * dt;
+  d.z += d.kz * dt;
+  d.kx *= 0.85;
+  d.kz *= 0.85;
+  d.mesh.position.set(d.x, d.y, d.z);
+  d.mesh.rotation.y = d.yaw;
+  const flap = Math.sin(performance.now() / 160) * 0.5;
+  const wings = d.mesh.userData.wings;
+  wings[0].rotation.z = flap;
+  wings[1].rotation.z = -flap;
+  d.mesh.traverse((obj) => {
+    if (obj.material && obj.material.emissive) obj.material.emissive.setHex(d.hurt > 0 ? 0xaa2222 : 0x000000);
+  });
+  updateDragonBar();
+}
+
+function defeatDragon() {
+  saveState.dragonDefeated = true;
+  addItem(inv, DRAGON_EGG, 1);
+  saveState.tokens += 50;
+  refreshHotbar();
+  refreshStatus();
+  showToast("ניצחתם את הדרקון! קיבלתם את ביצת הדרקון ו־50 טוקנים. שער הביתה נפתח");
+  beep(880);
+  buildDragonExit();
+  if (dragon) {
+    removeMobMesh(dragon);
+    dragon = null;
+  }
+  updateDragonBar();
+  persist();
+}
+
+function buildDragonExit() {
+  if (currentWorldId !== "dragon") return;
+  const slice = worldSlice("dragon");
+  if (slice.dragonExit) return;
+  const x = -1;
+  const z = 22;
+  const y = (groundBelow(world, 0, z, 50) || 24);
+  for (let iy = 0; iy < 5; iy++) {
+    for (let ix = 0; ix < 4; ix++) {
+      const edge = ix === 0 || iy === 0 || ix === 3 || iy === 4;
+      world.setBlock(x + ix, y + iy, z, edge ? DRAGON_FRAME : DRAGON_PORTAL);
+    }
+  }
+  slice.dragonExit = true;
+}
+
+// Attack instead of mining when a creature is under the crosshair.
+function tryAttack() {
+  if (!playing || paused || overlay || !player) return false;
+  const m = mobInSight(currentWorldId === "dragon" ? 6 : 4);
+  if (!m) return false;
+  if (attackCooldown <= 0) {
+    attackCooldown = 0.35;
+    hitMob(m);
+  }
+  return true;
+}
+
+function tryEat() {
+  const held = heldStack();
+  if (!held || ITEMS[held.id]?.kind !== "food") return false;
+  if (hp() >= MAX_HP) {
+    showToast("אתם כבר שבעים");
+    return true;
+  }
+  saveState.hp = Math.min(MAX_HP, hp() + ITEMS[held.id].food);
+  held.n -= 1;
+  if (held.n <= 0) inv[selected] = null;
+  refreshHotbar();
+  renderHearts();
+  beep(520);
+  showToast("יאמי! החיים התמלאו קצת");
+  persist();
+  return true;
+}
+
+// Water placed next to lava (or lava next to water) turns the lava into nightstone.
+function convertLavaNear(x, y, z) {
+  let changed = 0;
+  for (const [dx, dy, dz] of [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+    const bx = x + dx;
+    const by = y + dy;
+    const bz = z + dz;
+    if (world.getBlock(bx, by, bz) !== LAVA) continue;
+    let touchingWater = false;
+    for (const [ax, ay, az] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+      if (world.getBlock(bx + ax, by + ay, bz + az) === WATER) touchingWater = true;
+    }
+    if (touchingWater) {
+      world.setBlock(bx, by, bz, NIGHTSTONE);
+      changed++;
+    }
+  }
+  if (changed) showToast("הלבה התקררה והפכה לאבן לילה!");
 }
 
 async function boot() {
@@ -1608,6 +2385,10 @@ async function boot() {
       openOverlay,
       closeOverlay,
       travelTo,
+      get mobs() { return mobs.map((m) => ({ type: m.type, x: m.x, y: m.y, z: m.z, hp: m.hp })); },
+      get dragon() { return dragon ? { hp: dragon.hp, mode: dragon.mode } : null; },
+      setDay(t) { dayTime = t; },
+      spawnMob,
       findFrame: () => findFrame((x, y, z) => world.getBlock(x, y, z), Math.floor(player.x), Math.floor(player.y), Math.floor(player.z)),
     };
   }

@@ -8,6 +8,12 @@ import {
   CHEST,
   CHUNK,
   COAL_ORE,
+  DIAMOND_ORE,
+  DRAGON_FRAME,
+  DRAGON_PORTAL,
+  GLOWSTONE,
+  NIGHTSTONE,
+  SKYSTONE,
   COBBLE,
   IRON_ORE,
   DIRT,
@@ -16,8 +22,9 @@ import {
   GRASS,
   HEIGHT,
   ICE,
-  LAVA,
   LEAVES,
+  PORTAL_FRAME,
+  LAVA,
   REDROCK,
   SAND,
   SEA,
@@ -151,6 +158,14 @@ export class World {
     if (this.dimension === "lava") {
       return Math.max(3, Math.min(HEIGHT - 8, Math.floor(7 + Math.pow(n, 1.05) * 18 + ridge * 8)));
     }
+    if (this.dimension === "fire") {
+      return Math.max(4, Math.min(HEIGHT - 10, Math.floor(9 + n * 14 + ridge * 6)));
+    }
+    if (this.dimension === "dragon") {
+      const d = Math.hypot(x, z);
+      if (d > 46) return 0;
+      return Math.max(6, Math.floor(24 - d * 0.12 + n * 4));
+    }
     const hills = Math.pow(n, 1.15);
     return Math.max(2, Math.min(HEIGHT - 8, Math.floor(8 + hills * 22 + ridge * 6)));
   }
@@ -169,7 +184,7 @@ export class World {
       }
     }
 
-    if (this.dimension !== "lava") {
+    if (this.dimension !== "lava" && this.dimension !== "fire" && this.dimension !== "dragon") {
       for (let lz = 2; lz < CHUNK - 2; lz++) {
         for (let lx = 2; lx < CHUNK - 2; lx++) {
           const x = cx * CHUNK + lx;
@@ -198,7 +213,10 @@ export class World {
       }
     }
 
-    this.plantGifts(data, cx, cz);
+    if (this.dimension !== "dragon") this.plantGifts(data, cx, cz);
+    if (this.dimension === "fire") this.decorateFire(data, cx, cz);
+    if (this.dimension === "meadow") this.plantRuins(data, cx, cz);
+    if (this.dimension === "fire") this.plantDragonTower(data, cx, cz);
 
     for (const [key, id] of this.edits) {
       const [x, y, z] = key.split(",").map(Number);
@@ -208,6 +226,125 @@ export class World {
     }
 
     return data;
+  }
+
+  // Write a world-space block into this chunk's data if it belongs here.
+  putLocal(data, cx, cz, x, y, z, id) {
+    if (worldToChunk(x) !== cx || worldToChunk(z) !== cz) return;
+    if (y <= 0 || y >= HEIGHT) return;
+    data[localIndex(worldToLocal(x), y, worldToLocal(z))] = id;
+  }
+
+  decorateFire(data, cx, cz) {
+    for (let lz = 1; lz < CHUNK - 1; lz++) {
+      for (let lx = 1; lx < CHUNK - 1; lx++) {
+        const x = cx * CHUNK + lx;
+        const z = cz * CHUNK + lz;
+        const h = this.heightAt(x, z);
+        if (h <= SEA + 1) continue;
+        if (rand2(x, z, this.seed + 377) > 0.985) data[localIndex(lx, h + 1, lz)] = GLOWSTONE;
+        // small nightstone shards
+        if (rand2(x, z, this.seed + 379) > 0.992) data[localIndex(lx, h + 1, lz)] = NIGHTSTONE;
+      }
+    }
+  }
+
+  // Ruined resonance gates: partly broken frames on the meadow surface, with a loot chest and nightstone nearby.
+  ruinSpots(cx, cz) {
+    const spots = [];
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const rx = cx + dx;
+        const rz = cz + dz;
+        if (rand2(rx, rz, this.seed + 1201) < 0.93) continue;
+        const x = rx * CHUNK + 4 + Math.floor(rand2(rx, rz, this.seed + 1202) * 6);
+        const z = rz * CHUNK + 4 + Math.floor(rand2(rx, rz, this.seed + 1203) * 6);
+        spots.push({ x, z, rx, rz });
+      }
+    }
+    return spots;
+  }
+
+  plantRuins(data, cx, cz) {
+    for (const spot of this.ruinSpots(cx, cz)) {
+      const { x, z } = spot;
+      const h = this.heightAt(x, z);
+      if (h <= SEA + 1) continue;
+      const base = h + 1;
+      const w = 4;
+      const hh = 5;
+      for (let iy = 0; iy < hh; iy++) {
+        for (let ix = 0; ix < w; ix++) {
+          const edge = ix === 0 || iy === 0 || ix === w - 1 || iy === hh - 1;
+          const bx = x + ix;
+          const y = base + iy;
+          if (!edge) {
+            this.putLocal(data, cx, cz, bx, y, z, AIR);
+            continue;
+          }
+          // break some frame blocks, more often on the top
+          const r = rand2(bx * 7 + iy, z * 3 + ix, this.seed + 1204);
+          const missing = iy === hh - 1 ? r < 0.6 : r < 0.25;
+          if (missing && !(iy === 0)) this.putLocal(data, cx, cz, bx, y, z, AIR);
+          else this.putLocal(data, cx, cz, bx, y, z, r > 0.85 ? NIGHTSTONE : PORTAL_FRAME);
+        }
+      }
+      // overgrowth
+      for (let ix = -1; ix <= w; ix++) {
+        if (rand2(x + ix, z, this.seed + 1205) > 0.55) this.putLocal(data, cx, cz, x + ix, base + hh, z, LEAVES);
+      }
+      // loot chest and nightstone pile beside the ruin
+      const chestKey = `${x + w + 1},${base},${z + 1}`;
+      if (!this.openedGifts.has(chestKey)) this.putLocal(data, cx, cz, x + w + 1, base, z + 1, CHEST);
+      this.putLocal(data, cx, cz, x - 2, base, z + 1, NIGHTSTONE);
+      this.putLocal(data, cx, cz, x - 2, base, z + 2, NIGHTSTONE);
+      this.putLocal(data, cx, cz, x - 2, base + 1, z + 1, NIGHTSTONE);
+    }
+  }
+
+  dragonTowerSpot() {
+    const x = 40 + Math.floor(rand2(1, 2, this.seed + 1400) * 30);
+    const z = 40 + Math.floor(rand2(3, 4, this.seed + 1401) * 30);
+    return { x, z };
+  }
+
+  plantDragonTower(data, cx, cz) {
+    const { x, z } = this.dragonTowerSpot();
+    if (Math.abs(worldToChunk(x) - cx) > 1 || Math.abs(worldToChunk(z) - cz) > 1) return;
+    const h = Math.max(this.heightAt(x, z), SEA + 2);
+    const base = h + 1;
+    const R = 4;
+    for (let dz = -R; dz <= R; dz++) {
+      for (let dx = -R; dx <= R; dx++) {
+        const edge = Math.max(Math.abs(dx), Math.abs(dz)) === R;
+        for (let iy = -3; iy < 14; iy++) {
+          const y = base + iy;
+          if (iy < 0) {
+            this.putLocal(data, cx, cz, x + dx, y, z + dz, REDROCK);
+            continue;
+          }
+          if (edge) {
+            const door = dz === R && Math.abs(dx) <= 1 && iy < 3;
+            const window = iy > 4 && iy % 4 === 2 && (dx === 0 || dz === 0);
+            this.putLocal(data, cx, cz, x + dx, y, z + dz, door || window ? AIR : BASALT);
+          } else {
+            this.putLocal(data, cx, cz, x + dx, y, z + dz, iy === 0 ? REDROCK : AIR);
+          }
+        }
+        if (edge && (dx + dz) % 2 === 0) this.putLocal(data, cx, cz, x + dx, base + 14, z + dz, BASALT);
+      }
+    }
+    // dragon gate inside the tower, facing the door
+    const gx = x - 1;
+    const gz = z;
+    for (let iy = 0; iy < 5; iy++) {
+      for (let ix = 0; ix < 4; ix++) {
+        const edge = ix === 0 || iy === 0 || ix === 3 || iy === 4;
+        this.putLocal(data, cx, cz, gx + ix, base + 1 + iy, gz, edge ? DRAGON_FRAME : DRAGON_PORTAL);
+      }
+    }
+    this.putLocal(data, cx, cz, x + 2, base + 1, z + 2, GLOWSTONE);
+    this.putLocal(data, cx, cz, x - 2, base + 1, z - 2, CHEST);
   }
 
   // Small veins of coal (most depths) and iron (deeper down) inside the rock.
@@ -220,17 +357,32 @@ export class World {
       const iron = valueNoise3(x * 0.23 - 5, y * 0.25 + 3, z * 0.23 + 9, this.seed + 733 + salt);
       if (iron > 0.81) return IRON_ORE;
     }
+    if (y <= 9 && this.dimension !== "fire") {
+      const diamond = valueNoise3(x * 0.31 + 3, y * 0.33 - 2, z * 0.31 + 5, this.seed + 911 + salt);
+      if (diamond > 0.845) return DIAMOND_ORE;
+    }
     return 0;
   }
 
   blockAt(x, y, z, h, beach) {
     if (y === 0) return BEDROCK;
     const caveSeed = this.seed + (this.dimension === "lava" ? 70 : this.dimension === "snow" ? 40 : 7);
+    if (this.dimension === "dragon") {
+      if (h === 0 || y > h) return AIR;
+      if (y === 0) return BEDROCK;
+      return y > h - 4 ? SKYSTONE : STONE;
+    }
     if (y > h) {
       if (y > SEA) return AIR;
       if (this.dimension === "snow") return y === SEA ? ICE : WATER;
-      if (this.dimension === "lava") return LAVA;
+      if (this.dimension === "lava" || this.dimension === "fire") return LAVA;
       return WATER;
+    }
+    if (this.dimension === "fire") {
+      if (y === 0) return BEDROCK;
+      if (y > h - 4) return REDROCK;
+      const cave = valueNoise3(x * 0.08, y * 0.1, z * 0.08, this.seed + 130);
+      return cave > 0.8 && y > 2 ? AIR : REDROCK;
     }
     if (this.dimension === "snow") {
       if (y === h) return beach ? ICE : SNOW;
