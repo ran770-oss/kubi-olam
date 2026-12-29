@@ -392,7 +392,7 @@ export class World {
             const neighbor = this.getBlock(nx, ny, nz);
             if (!this.faceVisible(id, neighbor)) continue;
             if (def.photo) pushPhotoFace(bucket, wx, y, wz, face);
-            else pushFace(bucket, wx, y, wz, face, tileFor(id, f), def.liquid && f === 2 ? 0.12 : 0);
+            else pushFace(bucket, wx, y, wz, face, tileFor(id, f), def.liquid && f === 2 ? 0.12 : 0, def.liquid ? null : this);
           }
         }
       }
@@ -499,7 +499,28 @@ function createBucket() {
   return { positions: [], normals: [], uvs: [], colors: [], indices: [] };
 }
 
-function pushFace(bucket, x, y, z, face, tile, waterDrop) {
+// Ambient occlusion: a corner darkens when blocks beside it (on the outer side of the face) are solid.
+function cornerAO(world, x, y, z, face, corner) {
+  const [dx, dy, dz] = face.dir;
+  const bx = x + dx;
+  const by = y + dy;
+  const bz = z + dz;
+  const axes = [0, 1, 2].filter((a) => face.dir[a] === 0);
+  const offs = axes.map((a) => (corner[a] === 1 ? 1 : -1));
+  const occ = (oa, ob) => {
+    const p = [bx, by, bz];
+    if (oa) p[axes[0]] += offs[0];
+    if (ob) p[axes[1]] += offs[1];
+    return isOpaque(world.getBlock(p[0], p[1], p[2])) ? 1 : 0;
+  };
+  const s1 = occ(true, false);
+  const s2 = occ(false, true);
+  const c = occ(true, true);
+  const level = s1 && s2 ? 0 : 3 - (s1 + s2 + c);
+  return [1, 0.82, 0.66, 0.52][3 - level];
+}
+
+function pushFace(bucket, x, y, z, face, tile, waterDrop, world = null) {
   const { u0, v0, u1, v1 } = tileUV(tile);
   const uvs = [
     [u0, v0],
@@ -508,13 +529,21 @@ function pushFace(bucket, x, y, z, face, tile, waterDrop) {
     [u0, v1],
   ];
   const base = bucket.positions.length / 3;
+  const ao = [];
   for (let i = 0; i < 4; i++) {
     const c = face.corners[i];
     const yy = c[1] === 1 ? y + 1 - waterDrop : y;
     bucket.positions.push(x + c[0], yy, z + c[2]);
     bucket.normals.push(face.dir[0], face.dir[1], face.dir[2]);
     bucket.uvs.push(uvs[i][0], uvs[i][1]);
-    bucket.colors.push(face.shade, face.shade, face.shade);
+    const shade = world ? face.shade * cornerAO(world, x, y, z, face, c) : face.shade;
+    ao.push(shade);
+    bucket.colors.push(shade, shade, shade);
   }
-  bucket.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  // Split the quad along the darker diagonal so the corner shading interpolates evenly.
+  if (ao[0] + ao[2] < ao[1] + ao[3]) {
+    bucket.indices.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
+  } else {
+    bucket.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
 }

@@ -208,7 +208,7 @@ function iconFor(id) {
   if (photo) return photo.icon;
   if (id === KEY) return keyIcon();
   if (ITEMS[id]) return itemIcon(id);
-  return drawHotbarIcon(tileFor(id, 2));
+  return drawHotbarIcon(tileFor(id, 2), tileFor(id, 0));
 }
 
 function itemIcon(id) {
@@ -533,6 +533,7 @@ function loop(now) {
       persist();
     }
   }
+  syncInventoryButton();
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
@@ -775,6 +776,16 @@ function lookBy(dx, dy) {
   player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
 }
 
+function syncInventoryButton() {
+  const btn = document.getElementById("btn-inventory-main");
+  if (!btn) return;
+  const pauseShown = !pauseEl.hidden;
+  btn.hidden = !playing || pauseShown || overlay === "collection" || overlay === "worlds" || overlay === "table";
+  btn.classList.toggle("open", overlay === "inventory");
+  btn.classList.toggle("touch", touchMode);
+  btn.setAttribute("aria-pressed", overlay === "inventory" ? "true" : "false");
+}
+
 function showPause() {
   if (!playing) return;
   paused = true;
@@ -805,6 +816,7 @@ function backToMenu() {
   startEl.hidden = false;
   continueBtn.hidden = !savedSnapshot;
   document.exitPointerLock?.();
+  syncInventoryButton();
 }
 
 function bindDesktop() {
@@ -1011,12 +1023,28 @@ function bindUi() {
   document.getElementById("btn-new").addEventListener("click", () => startGame({ fresh: true }));
   document.getElementById("btn-resume").addEventListener("click", resumeGame);
   document.getElementById("btn-menu").addEventListener("click", backToMenu);
-  document.getElementById("btn-inventory").addEventListener("click", () => openOverlay("inventory"));
   document.getElementById("btn-collection").addEventListener("click", () => openOverlay("collection"));
   document.getElementById("btn-worlds").addEventListener("click", () => openOverlay("worlds"));
   document.getElementById("btn-close-overlay").addEventListener("click", closeOverlay);
-  document.getElementById("btn-inventory-touch").addEventListener("pointerdown", (e) => {
+  const invBtn = document.getElementById("btn-inventory-main");
+  // Same as E: open the inventory, or close it if it is already open.
+  invBtn.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    e.stopPropagation();
+  });
+  invBtn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!playing) return;
+    if (overlay === "inventory") {
+      closeOverlay();
+      return;
+    }
+    if (overlay) closeOverlay();
+    if (paused && !pauseEl.hidden) {
+      pauseEl.hidden = true;
+      paused = false;
+    }
     openOverlay("inventory");
   });
   document.getElementById("btn-collection-touch").addEventListener("pointerdown", (e) => {
