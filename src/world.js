@@ -24,6 +24,9 @@ import {
   ICE,
   LEAVES,
   PORTAL_FRAME,
+  PLANKS,
+  GLASS,
+  CRAFT_TABLE,
   LAVA,
   REDROCK,
   SAND,
@@ -216,6 +219,7 @@ export class World {
     if (this.dimension !== "dragon") this.plantGifts(data, cx, cz);
     if (this.dimension === "fire") this.decorateFire(data, cx, cz);
     if (this.dimension === "meadow") this.plantRuins(data, cx, cz);
+    if (this.dimension === "meadow") this.plantVillages(data, cx, cz);
     if (this.dimension === "fire") this.plantDragonTower(data, cx, cz);
 
     for (const [key, id] of this.edits) {
@@ -273,6 +277,16 @@ export class World {
       const base = h + 1;
       const w = 4;
       const hh = 5;
+      // clear trees and leaves around the ruin so it and its chest are easy to see
+      for (let dz = -2; dz <= 4; dz++) {
+        for (let dx = -3; dx <= w + 2; dx++) {
+          const top = Math.max(base, this.heightAt(x + dx, z + dz) + 1);
+          for (let y = top; y <= top + 8; y++) {
+            const id = this.localBlock(data, cx, cz, x + dx, y, z + dz);
+            if (id === WOOD || id === LEAVES) this.putLocal(data, cx, cz, x + dx, y, z + dz, AIR);
+          }
+        }
+      }
       for (let iy = 0; iy < hh; iy++) {
         for (let ix = 0; ix < w; ix++) {
           const edge = ix === 0 || iy === 0 || ix === w - 1 || iy === hh - 1;
@@ -289,17 +303,177 @@ export class World {
           else this.putLocal(data, cx, cz, bx, y, z, r > 0.85 ? NIGHTSTONE : PORTAL_FRAME);
         }
       }
-      // overgrowth
-      for (let ix = -1; ix <= w; ix++) {
-        if (rand2(x + ix, z, this.seed + 1205) > 0.55) this.putLocal(data, cx, cz, x + ix, base + hh, z, LEAVES);
+      // light overgrowth on the very top only
+      for (let ix = 0; ix < w; ix++) {
+        if (rand2(x + ix, z, this.seed + 1205) > 0.7) this.putLocal(data, cx, cz, x + ix, base + hh, z, LEAVES);
       }
-      // loot chest and nightstone pile beside the ruin
-      const chestKey = `${x + w + 1},${base},${z + 1}`;
-      if (!this.openedGifts.has(chestKey)) this.putLocal(data, cx, cz, x + w + 1, base, z + 1, CHEST);
-      this.putLocal(data, cx, cz, x - 2, base, z + 1, NIGHTSTONE);
-      this.putLocal(data, cx, cz, x - 2, base, z + 2, NIGHTSTONE);
-      this.putLocal(data, cx, cz, x - 2, base + 1, z + 1, NIGHTSTONE);
+      // loot chest right beside the ruin, sitting on the ground there, plus a nightstone pile
+      const chest = this.ruinChestSpot(x, z);
+      const chestKey = `${chest.x},${chest.y},${chest.z}`;
+      if (!this.openedGifts.has(chestKey)) {
+        const below = this.heightAt(chest.x, chest.z);
+        if (below < chest.y - 1) this.putLocal(data, cx, cz, chest.x, chest.y - 1, chest.z, below <= SEA ? SAND : GRASS);
+        this.putLocal(data, cx, cz, chest.x, chest.y, chest.z, CHEST);
+        this.putLocal(data, cx, cz, chest.x, chest.y + 1, chest.z, AIR);
+        this.putLocal(data, cx, cz, chest.x, chest.y + 2, chest.z, AIR);
+      }
+      for (const [nx, nz, ny] of [[x - 2, z + 1, 0], [x - 2, z + 2, 0], [x - 2, z + 1, 1]]) {
+        const gy = Math.max(base, this.heightAt(nx, nz) + 1);
+        this.putLocal(data, cx, cz, nx, gy + ny, nz, NIGHTSTONE);
+      }
     }
+  }
+
+  // The chest goes in front of the ruin (two blocks toward +z), on the ground of that column.
+  ruinChestSpot(x, z) {
+    const cxp = x + 2;
+    const czp = z + 2;
+    const g = this.heightAt(cxp, czp);
+    return { x: cxp, y: Math.max(g, SEA) + 1, z: czp };
+  }
+
+  localBlock(data, cx, cz, x, y, z) {
+    if (worldToChunk(x) !== cx || worldToChunk(z) !== cz) return -1;
+    if (y <= 0 || y >= HEIGHT) return -1;
+    return data[localIndex(worldToLocal(x), y, worldToLocal(z))];
+  }
+
+
+  // Villages: one possible village per 7x7 chunk cell, placed deterministically from the seed.
+  villageInCell(gx, gz) {
+    if (rand2(gx, gz, this.seed + 1601) < 0.42) return null;
+    const span = 7 * CHUNK;
+    const x = gx * span + 24 + Math.floor(rand2(gx, gz, this.seed + 1602) * 48);
+    const z = gz * span + 24 + Math.floor(rand2(gx, gz, this.seed + 1603) * 48);
+    if (Math.hypot(x, z) < 36) return null; // keep the spawn area clear
+    const h = this.heightAt(x, z);
+    if (h <= SEA + 1) return null;
+    let lo = h, hi = h;
+    for (const [dx, dz] of [[-12, -12], [12, -12], [-12, 12], [12, 12], [0, 12], [12, 0], [-12, 0], [0, -12]]) {
+      const hh = this.heightAt(x + dx, z + dz);
+      lo = Math.min(lo, hh);
+      hi = Math.max(hi, hh);
+    }
+    if (lo <= SEA + 1 || hi - lo > 7) return null;
+    return { x, z, y: h, gx, gz };
+  }
+
+  villagesNear(cx, cz) {
+    const out = [];
+    const gx0 = Math.floor((cx * CHUNK) / (7 * CHUNK));
+    const gz0 = Math.floor((cz * CHUNK) / (7 * CHUNK));
+    for (let gz = gz0 - 1; gz <= gz0 + 1; gz++) {
+      for (let gx = gx0 - 1; gx <= gx0 + 1; gx++) {
+        const v = this.villageInCell(gx, gz);
+        if (v) out.push(v);
+      }
+    }
+    return out;
+  }
+
+  villageAt(x, z, radius = 17) {
+    const gx0 = Math.floor(x / (7 * CHUNK));
+    const gz0 = Math.floor(z / (7 * CHUNK));
+    for (let gz = gz0 - 1; gz <= gz0 + 1; gz++) {
+      for (let gx = gx0 - 1; gx <= gx0 + 1; gx++) {
+        const v = this.villageInCell(gx, gz);
+        if (v && Math.hypot(v.x - x, v.z - z) <= radius) return v;
+      }
+    }
+    return null;
+  }
+
+  plantVillages(data, cx, cz) {
+    for (const v of this.villagesNear(cx, cz)) {
+      const x0 = cx * CHUNK, z0 = cz * CHUNK;
+      if (v.x + 18 < x0 || v.x - 18 >= x0 + CHUNK || v.z + 18 < z0 || v.z - 18 >= z0 + CHUNK) continue;
+      this.buildVillage(data, cx, cz, v);
+    }
+  }
+
+  // Flatten a column to ground height g: fill below, clear above.
+  flattenColumn(data, cx, cz, x, z, g, top = GRASS) {
+    for (let y = Math.max(1, g - 4); y < g; y++) {
+      const id = this.localBlock(data, cx, cz, x, y, z);
+      if (id === AIR || id === WATER || id === -1) this.putLocal(data, cx, cz, x, y, z, DIRT);
+    }
+    this.putLocal(data, cx, cz, x, g, z, top);
+    for (let y = g + 1; y <= g + 9 && y < HEIGHT; y++) this.putLocal(data, cx, cz, x, y, z, AIR);
+  }
+
+  buildVillage(data, cx, cz, v) {
+    const g = v.y;
+    const R = 15;
+    for (let dz = -R; dz <= R; dz++) {
+      for (let dx = -R; dx <= R; dx++) {
+        if (Math.hypot(dx, dz) > R + 0.5) continue;
+        this.flattenColumn(data, cx, cz, v.x + dx, v.z + dz, g);
+      }
+    }
+    // paths from the well to each house
+    const houses = [[-10, -9], [5, -10], [-9, 5], [5, 5]];
+    for (const [hx, hz] of houses) {
+      const tx = hx + 2, tz = hz + 5;
+      let px = 0, pz = 0;
+      while (px !== tx) { px += Math.sign(tx - px); this.putLocal(data, cx, cz, v.x + px, g, v.z + pz, COBBLE); }
+      while (pz !== tz) { pz += Math.sign(tz - pz); this.putLocal(data, cx, cz, v.x + px, g, v.z + pz, COBBLE); }
+    }
+    // well
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const edge = Math.abs(dx) === 1 || Math.abs(dz) === 1;
+        this.putLocal(data, cx, cz, v.x + dx, g, v.z + dz, edge ? COBBLE : WATER);
+        if (edge && (dx === 0 || dz === 0)) this.putLocal(data, cx, cz, v.x + dx, g + 1, v.z + dz, COBBLE);
+      }
+    }
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      this.putLocal(data, cx, cz, v.x + dx, g + 1, v.z + dz, WOOD);
+      this.putLocal(data, cx, cz, v.x + dx, g + 2, v.z + dz, WOOD);
+    }
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.putLocal(data, cx, cz, v.x + dx, g + 3, v.z + dz, PLANKS);
+    // houses
+    for (const [hx, hz] of houses) this.buildHouse(data, cx, cz, v.x + hx, v.z + hz, g);
+    // farm
+    for (let dz = -3; dz <= 3; dz++) {
+      for (let dx = 9; dx <= 13; dx++) {
+        this.putLocal(data, cx, cz, v.x + dx, g, v.z + dz, dx === 11 ? WATER : DIRT);
+      }
+    }
+    // farm crops: little leaf bushes on the soil
+    for (let dz = 8; dz <= 13; dz++) {
+      for (const dx of [9, 10, 12, 13]) {
+        if ((dx + dz) % 2 === 0) this.putLocal(data, cx, cz, v.x + dx, g + 1, v.z + dz, LEAVES);
+      }
+    }
+    // lamp posts
+    for (const [dx, dz] of [[-3, 3], [3, -3]]) {
+      this.putLocal(data, cx, cz, v.x + dx, g + 1, v.z + dz, WOOD);
+      this.putLocal(data, cx, cz, v.x + dx, g + 2, v.z + dz, WOOD);
+      this.putLocal(data, cx, cz, v.x + dx, g + 3, v.z + dz, GLOWSTONE);
+    }
+  }
+
+  buildHouse(data, cx, cz, x, z, g) {
+    const W = 5, D = 5, H = 4;
+    for (let dz = 0; dz < D; dz++) {
+      for (let dx = 0; dx < W; dx++) {
+        this.putLocal(data, cx, cz, x + dx, g, z + dz, PLANKS);
+        for (let iy = 1; iy < H; iy++) {
+          const edge = dx === 0 || dz === 0 || dx === W - 1 || dz === D - 1;
+          const corner = (dx === 0 || dx === W - 1) && (dz === 0 || dz === D - 1);
+          let id = edge ? (corner ? WOOD : PLANKS) : AIR;
+          const window = iy === 2 && edge && !corner && ((dx === 2) || (dz === 2));
+          if (window) id = GLASS;
+          const door = dz === D - 1 && dx === 2 && iy <= 2;
+          if (door) id = AIR;
+          this.putLocal(data, cx, cz, x + dx, g + iy, z + dz, id);
+        }
+      }
+    }
+    for (let dz = -1; dz <= D; dz++) for (let dx = -1; dx <= W; dx++) this.putLocal(data, cx, cz, x + dx, g + H, z + dz, WOOD);
+    for (let dz = 0; dz < D; dz++) for (let dx = 0; dx < W; dx++) this.putLocal(data, cx, cz, x + dx, g + H + 1, z + dz, PLANKS);
+    this.putLocal(data, cx, cz, x + 1, g + 1, z + 1, CRAFT_TABLE);
+    this.putLocal(data, cx, cz, x + 3, g + 1, z + 1, GLOWSTONE);
   }
 
   dragonTowerSpot() {

@@ -7,6 +7,7 @@ import {
   IRON_ORE,
   DIAMOND_BLOCK,
   PHOTO_BASE,
+  FURNACE,
   PLANKS,
   WOOD,
 } from "./blocks.js";
@@ -28,6 +29,14 @@ export const BONE = 213;
 export const DRAGON_EGG = 214;
 export const ARROW = 215;
 export const BUCKET = 216;
+export const PORK_RAW = 217;
+export const BEEF_RAW = 218;
+export const MUTTON_RAW = 219;
+export const CHICKEN_RAW = 220;
+export const PORK_COOKED = 221;
+export const BEEF_COOKED = 222;
+export const MUTTON_COOKED = 223;
+export const CHICKEN_COOKED = 224;
 
 export const STACK_MAX = 64;
 export const INV_SIZE = 36;
@@ -52,6 +61,14 @@ export const ITEMS = {
   [DRAGON_EGG]: { name: "ביצת הדרקון", kind: "trophy" },
   [ARROW]: { name: "חץ", kind: "material" },
   [BUCKET]: { name: "דלי מים", kind: "bucket" },
+  [PORK_RAW]: { name: "בשר חזירון נא", kind: "food", food: 3, cook: PORK_COOKED, tint: "#f0a0a8" },
+  [BEEF_RAW]: { name: "בשר פרון נא", kind: "food", food: 3, cook: BEEF_COOKED, tint: "#d8605a" },
+  [MUTTON_RAW]: { name: "בשר כבשון נא", kind: "food", food: 3, cook: MUTTON_COOKED, tint: "#e88a8a" },
+  [CHICKEN_RAW]: { name: "עוף נא", kind: "food", food: 2, cook: CHICKEN_COOKED, tint: "#f2c6b0" },
+  [PORK_COOKED]: { name: "בשר חזירון צלוי", kind: "food", food: 8, tint: "#b5652f" },
+  [BEEF_COOKED]: { name: "בשר פרון צלוי", kind: "food", food: 8, tint: "#8a4522" },
+  [MUTTON_COOKED]: { name: "בשר כבשון צלוי", kind: "food", food: 7, tint: "#a05a30" },
+  [CHICKEN_COOKED]: { name: "עוף צלוי", kind: "food", food: 6, tint: "#d69a4a" },
 };
 
 export function isTool(id) {
@@ -207,6 +224,7 @@ export const RECIPES = [
   { out: [SWORD_DIAMOND, 1], shaped: ["D", "D", "S"], key: { D: DIAMOND, S: STICK }, text: "2 יהלומים ומקל מתחתיהם ← חרב יהלום" },
   { out: [DIAMOND_BLOCK, 1], shaped: ["DD", "DD"], key: { D: DIAMOND }, text: "4 יהלומים בריבוע 2×2 ← בלוק יהלום" },
   { out: [DIAMOND, 4], shapeless: [DIAMOND_BLOCK], text: "בלוק יהלום ← 4 יהלומים" },
+  { out: [FURNACE, 1], shaped: ["CCC", "C.C", "CCC"], key: { C: COBBLE }, text: "8 חלוקי אבן מסביב ← תנור (צולים בו בשר נא)" },
   { out: [BUCKET, 1], shaped: ["I.I", ".I."], key: { I: IRON_ORE }, text: "3 עפרות ברזל בצורת V ← דלי מים (שופכים מים ליד לבה ומקבלים אבן לילה)" },
 ];
 

@@ -563,6 +563,27 @@ function drawDragonPortal(ctx, ox, oy, rand) {
   }
 }
 
+function drawFurnaceFront(ctx, ox, oy, rand) {
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    let c = rand() > 0.8 ? "#6f767e" : "#828a92";
+    if (x < 2 || y < 2 || x > 29 || y > 29) c = "#565d64";
+    put(ctx, ox, oy, x, y, c);
+  }
+  rect(ctx, ox, oy, 7, 15, 18, 12, "#2a2420");
+  rect(ctx, ox, oy, 9, 19, 14, 6, "#f08a2a");
+  rect(ctx, ox, oy, 12, 21, 8, 3, "#ffd35a");
+  rect(ctx, ox, oy, 7, 6, 18, 5, "#4a5056");
+}
+
+function drawFurnaceTop(ctx, ox, oy, rand) {
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    let c = rand() > 0.8 ? "#6f767e" : "#828a92";
+    if (x < 2 || y < 2 || x > 29 || y > 29) c = "#565d64";
+    put(ctx, ox, oy, x, y, c);
+  }
+  rect(ctx, ox, oy, 10, 10, 12, 12, "#4a5056");
+}
+
 function drawSkystone(ctx, ox, oy, rand) {
   paintNoise(ctx, ox, oy, rand, ["#c9c49a", "#d6d1a8", "#e0dbb4", "#e8e3c0", "#d0cba2"], { grain: 0.45 });
   speckles(ctx, ox, oy, rand, 10, ["#b8b388", "#f4f0d4"]);
@@ -608,6 +629,8 @@ const DRAWERS = [
   drawDragonFrame,
   drawDragonPortal,
   drawSkystone,
+  drawFurnaceFront,
+  drawFurnaceTop,
 ];
 
 let atlasCache = null;

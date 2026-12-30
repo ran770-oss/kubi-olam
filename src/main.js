@@ -15,6 +15,7 @@ import {
   PORTAL_FRAME,
   REDROCK,
   CRAFT_TABLE,
+  FURNACE,
   WATER,
   isSolid,
   tileFor,
@@ -29,6 +30,10 @@ import {
   ARROW,
   BUCKET,
   DRAGON_EGG,
+  PORK_COOKED,
+  BEEF_COOKED,
+  PICK_IRON,
+  SWORD_IRON,
   INV_SIZE,
   ITEMS,
   RECIPES,
@@ -63,7 +68,7 @@ import {
 import { Player, raycast } from "./player.js";
 import { loadPhotoBlocks } from "./photos.js";
 import { buildNightPortal, buildReturnPortal, fillDragonPortal, fillPortal, findDragonFrame, findFrame, portalAt } from "./portals.js";
-import { MOB_TYPES, groundBelow, makeDragonMesh, makeMobMesh, rayBox, rollDrops } from "./mobs.js";
+import { MOB_TYPES, groundBelow, makeDragonMesh, makeMobMesh, makeVillagerMesh, rayBox, rollDrops } from "./mobs.js";
 import { DRAGON_FRAME, DRAGON_PORTAL, NIGHTSTONE, GLOWSTONE } from "./blocks.js";
 import { clearWorld, loadWorld, saveWorld } from "./save.js";
 import { createAtlasCanvas, drawHotbarIcon } from "./textures.js";
@@ -239,7 +244,8 @@ function itemIcon(id) {
     rows.forEach(([x, w], i) => px(x, 4 + i, w, 1, i < 2 ? "#b8fbff" : i < 5 ? "#4fd6e2" : "#2aa8b8"));
     px(6, 5, 2, 1, "#ffffff");
   } else if (def.kind === "food") {
-    for (let y = 4; y < 12; y++) for (let x = 3; x < 12; x++) if ((x - 7) ** 2 / 20 + (y - 8) ** 2 / 14 < 1) px(x, y, 1, 1, "#b5563a");
+    const meatColor = def.tint || "#b5563a";
+    for (let y = 4; y < 12; y++) for (let x = 3; x < 12; x++) if ((x - 7) ** 2 / 20 + (y - 8) ** 2 / 14 < 1) px(x, y, 1, 1, meatColor);
     px(11, 10, 3, 2, "#f0e6d2");
     px(13, 11, 2, 2, "#f0e6d2");
     px(5, 6, 2, 1, "#d8806a");
@@ -556,8 +562,10 @@ function loop(now) {
   if (!playing) return;
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000 || 0.016));
   lastTime = now;
+  if (playing && overlay === "furnace") updateFurnaces(dt);
   if (!paused) {
     applyDayNight(dt);
+    updateFurnaces(dt);
     updateInput();
     player.update(dt, input, world);
     world.updateAround(player.x, player.z);
@@ -702,6 +710,15 @@ function finishMining(target) {
     openGift({ ...target }, true);
     return;
   }
+  if (target.id === FURNACE && saveState.furnaces) {
+    const key = `${currentWorldId}:${target.x},${target.y},${target.z}`;
+    const f = saveState.furnaces[key];
+    if (f) {
+      if (f.input) addItem(inv, f.input.id, f.input.n);
+      if (f.output) addItem(inv, f.output.id, f.output.n);
+      delete saveState.furnaces[key];
+    }
+  }
   if (target.id === GIFT) world.openedGifts.add(`${target.x},${target.y},${target.z}`);
   if (target.id === PORTAL_FRAME) removePortalAt(target.x, target.y, target.z);
   world.setBlock(target.x, target.y, target.z, AIR);
@@ -784,6 +801,15 @@ function updateTarget(dt) {
   if (hit && placingCharacter) {
     placeLatch = true;
     if (fresh) placeCharacter(hit);
+    return;
+  }
+  if (fresh && tryTalkToVillager()) {
+    placeLatch = true;
+    return;
+  }
+  if (fresh && hit && hit.id === FURNACE) {
+    placeLatch = true;
+    openFurnace(hit);
     return;
   }
   if (fresh && tryEat()) {
@@ -1453,6 +1479,8 @@ function openOverlay(kind) {
   }
   if (kind === "collection") renderCollection(body);
   if (kind === "worlds") renderWorlds(body);
+  if (kind === "trade") renderTrade(body);
+  if (kind === "furnace") renderFurnace(body);
 }
 
 function closeOverlay() {
@@ -1649,6 +1677,10 @@ function renderInventory(body) {
         <li>🔥 עולם האש: משלימים שער הרוס עם אבני לילה או מסגרות שער, ומפעילים אותו. בצד השני יש שער חזרה.</li>
         <li>🐉 עולם הדרקון: בעולם האש יש מגדל עם שער דרקון. עוברים בו ונלחמים בדרקון הסער עם חרב. אחרי הניצחון מקבלים את ביצת הדרקון ונפתח שער הביתה.</li>
         <li>🐷 חיות: חזירון, כבשון, פרון ותרנגולון מסתובבים בשדות ומשאירים אוכל, צמר ונוצות.</li>
+        <li>💧 הצל הגבוה נפגע ממים ומשתגר משם, וכדאי לברוח למים כשהוא רודף.</li>
+        <li>🧰 ליד כל שער הרוס מחכה תיבת אוצר.</li>
+        <li>🔥 תנור: 8 חלוקי אבן מסביב. מכניסים בשר נא ומקבלים בשר צלוי.</li>
+        <li>🏘️ כפרים: מחפשים בתים ובאר. לוחצים לחיצה ימנית על כפרי כדי לסחור בטוקנים תמורת אוכל, כלים ויהלומים.</li>
         <li>🌙 לילה: בלילה מופיעים הולך הלילה, המתפוצץ, קשת העצמות והצל הגבוה. ביום הם נשרפים. אוכלים אוכל בלחיצה ימנית כדי למלא לבבות.</li>
       </ul>
     </details>`;
@@ -1844,6 +1876,10 @@ function mobInSight(maxDist = 4) {
 }
 
 function hitMob(m) {
+  if (m.type === "villager") {
+    showToast("הכפרי ידידותי! לחצו לחיצה ימנית כדי לסחור איתו");
+    return;
+  }
   const dmg = heldDamage();
   m.hp -= dmg;
   m.hurt = 0.25;
@@ -1898,7 +1934,7 @@ function clearMobs() {
 }
 
 function spawnMob(type, x, y, z) {
-  const mesh = type === "dragon" ? makeDragonMesh() : makeMobMesh(type);
+  const mesh = type === "dragon" ? makeDragonMesh() : type === "villager" ? makeVillagerMesh() : makeMobMesh(type);
   mesh.position.set(x, y, z);
   scene.add(mesh);
   const m = { id: mobSeq++, type, x, y, z, yaw: Math.random() * Math.PI * 2, hp: MOB_TYPES[type].hp, vy: 0, timer: Math.random() * 2, mesh, hurt: 0, kx: 0, kz: 0, attack: 0, fuse: 0, age: 0 };
@@ -1928,8 +1964,9 @@ function trySpawnMobs(dt) {
   if (spawnTimer > 0) return;
   spawnTimer = 3;
   if (currentWorldId === "dragon") return;
-  const passive = mobs.filter((m) => MOB_TYPES[m.type].passive).length;
-  const hostile = mobs.length - passive;
+  const passive = mobs.filter((m) => MOB_TYPES[m.type].passive && m.type !== "villager").length;
+  const hostile = mobs.filter((m) => !MOB_TYPES[m.type].passive).length;
+  updateVillagersSpawn();
   const meadowLike = currentWorldId === "meadow" || currentWorldId === "snow";
   if (meadowLike && !isNight() && passive < 6) {
     const spot = surfaceSpot(10, 28);
@@ -1941,7 +1978,7 @@ function trySpawnMobs(dt) {
   const nightOk = isNight() || currentWorldId === "fire";
   if (nightOk && hostile < 6) {
     const spot = surfaceSpot(12, 26);
-    if (spot) {
+    if (spot && !(world.villageAt && world.villageAt(spot.x, spot.z, 19))) {
       const types = currentWorldId === "fire" ? ["walker", "boomer", "shadow"] : ["walker", "walker", "boomer", "archer", "shadow"];
       spawnMob(types[Math.floor(Math.random() * types.length)], spot.x, spot.y, spot.z);
     }
@@ -1955,6 +1992,11 @@ function moveMob(m, dt, speed) {
   m.kx *= 0.85;
   m.kz *= 0.85;
   const gy = groundBelow(world, nx, nz, m.y);
+  if (m.type === "shadow" && gy !== null && (waterAt(nx, gy, nz) || waterAt(nx, gy - 1, nz))) {
+    // הצל הגבוה avoids water: turn away instead of stepping in
+    m.yaw += Math.PI * (0.5 + Math.random() * 0.5);
+    return;
+  }
   if (gy !== null && gy - m.y <= 1.05 && gy > m.y - 4) {
     m.x = nx;
     m.z = nz;
@@ -1976,12 +2018,21 @@ function faceTowards(m, x, z) {
   m.yaw = Math.atan2(x - m.x, z - m.z);
 }
 
+function waterAt(x, y, z) {
+  return world.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)) === WATER;
+}
+
+function shadowInWater(m) {
+  return waterAt(m.x, m.y, m.z) || waterAt(m.x, m.y + 1, m.z) || waterAt(m.x, m.y - 0.2, m.z);
+}
+
 function teleportShadow(m) {
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 10; i++) {
     const x = m.x + (Math.random() - 0.5) * 16;
     const z = m.z + (Math.random() - 0.5) * 16;
     const y = groundBelow(world, x, z, m.y);
     if (y === null) continue;
+    if (waterAt(x, y, z) || waterAt(x, y - 1, z) || world.getBlock(Math.floor(x), y - 1, Math.floor(z)) === LAVA) continue;
     burst(scene, m.x, m.y + 1.5, m.z, 0xc070ff);
     m.x = x;
     m.y = y;
@@ -2054,6 +2105,55 @@ function updateProjectiles(dt) {
   });
 }
 
+// Villagers live in villages: keep up to 3 per nearby village, walking around the well.
+function updateVillagersSpawn() {
+  if (currentWorldId !== "meadow" || !world.villagesNear) return;
+  const pcx = Math.floor(player.x / 16);
+  const pcz = Math.floor(player.z / 16);
+  const near = world.villagesNear(pcx, pcz).filter((v) => Math.hypot(v.x - player.x, v.z - player.z) < 60);
+  for (const v of near) {
+    const here = mobs.filter((m) => m.type === "villager" && m.village && m.village.x === v.x && m.village.z === v.z);
+    if (here.length >= 3) continue;
+    const a = Math.random() * Math.PI * 2;
+    const x = v.x + 0.5 + Math.cos(a) * (3 + Math.random() * 4);
+    const z = v.z + 0.5 + Math.sin(a) * (3 + Math.random() * 4);
+    const y = groundBelow(world, x, z, v.y + 4);
+    if (y === null) continue;
+    if (world.getBlock(Math.floor(x), y, Math.floor(z)) !== AIR) continue;
+    const m = spawnMob("villager", x, y, z);
+    m.village = { x: v.x, z: v.z, y: v.y };
+  }
+  for (const m of mobs) {
+    if (m.type === "villager" && Math.hypot(m.x - player.x, m.z - player.z) > 70) m.dead = true;
+  }
+}
+
+function updateVillager(m, dt) {
+  m.timer -= dt;
+  let speed = 0;
+  if (m.timer <= 0) {
+    m.timer = 2 + Math.random() * 4;
+    m.walking = Math.random() > 0.3;
+    m.yaw = Math.random() * Math.PI * 2;
+  }
+  const home = m.village;
+  if (home && Math.hypot(m.x - home.x, m.z - home.z) > 12) faceTowards(m, home.x, home.z);
+  // look at a nearby player sometimes
+  const pd = Math.hypot(player.x - m.x, player.z - m.z);
+  if (pd < 3.5) {
+    faceTowards(m, player.x, player.z);
+    speed = 0;
+  } else if (m.walking) {
+    speed = MOB_TYPES.villager.speed;
+  }
+  moveMob(m, dt, speed);
+  m.mesh.position.set(m.x, m.y, m.z);
+  m.mesh.rotation.y = m.yaw + Math.PI;
+  const legs = m.mesh.userData.legs || [];
+  m.walkPhase = (m.walkPhase || 0) + dt * speed * 4;
+  legs.forEach((l, i) => { l.rotation.x = speed > 0 ? Math.sin(m.walkPhase + (i % 2) * Math.PI) * 0.5 : 0; });
+}
+
 function updateMobs(dt) {
   attackCooldown = Math.max(0, attackCooldown - dt);
   hurtCooldown = Math.max(0, hurtCooldown - dt);
@@ -2070,6 +2170,24 @@ function updateMobs(dt) {
     const dist = Math.hypot(dx, dz);
     if (dist > 60 || m.y < -5) {
       m.dead = true;
+      continue;
+    }
+    if (m.type === "shadow" && shadowInWater(m)) {
+      m.wet = (m.wet || 0) + dt;
+      if (!m.wasWet || m.wet > 0.5) {
+        m.wasWet = true;
+        m.wet = 0;
+        m.hp -= 2;
+        m.hurt = 0.25;
+        teleportShadow(m);
+        if (m.hp <= 0) {
+          killMob(m);
+          continue;
+        }
+      }
+    }
+    if (m.type === "villager") {
+      updateVillager(m, dt);
       continue;
     }
     if (!def.passive && day) {
@@ -2324,6 +2442,163 @@ function tryAttack() {
     hitMob(m);
   }
   return true;
+}
+
+function villagerInSight() {
+  const eye = player.eye();
+  const dir = lookDir();
+  let best = null;
+  let bestD = 4.5;
+  for (const m of mobs) {
+    if (m.type !== "villager" || m.dead) continue;
+    const d = rayBox(eye, dir, mobBox(m), 5);
+    if (d !== null && d < bestD) {
+      best = m;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+function tryTalkToVillager() {
+  if (!villagerInSight()) return false;
+  openOverlay("trade");
+  return true;
+}
+
+// Trades use the tokens the player already collects.
+const TRADES = [
+  { give: [[WOOL, 2]], tokens: 2, text: "2 צמר ← 2 טוקנים" },
+  { give: [[FEATHER, 3]], tokens: 2, text: "3 נוצות ← 2 טוקנים" },
+  { give: [[BONE, 2]], tokens: 3, text: "2 עצמות ← 3 טוקנים" },
+  { tokens: 3, get: [[PORK_COOKED, 2]], text: "3 טוקנים ← 2 בשר חזירון צלוי" },
+  { tokens: 3, get: [[BEEF_COOKED, 2]], text: "3 טוקנים ← 2 בשר פרון צלוי" },
+  { tokens: 4, get: [[BUCKET, 1]], text: "4 טוקנים ← דלי מים" },
+  { tokens: 6, get: [[PICK_IRON, 1]], text: "6 טוקנים ← מכוש ברזל" },
+  { tokens: 6, get: [[SWORD_IRON, 1]], text: "6 טוקנים ← חרב ברזל" },
+  { tokens: 5, get: [[NIGHTSTONE, 2]], text: "5 טוקנים ← 2 אבני לילה" },
+  { tokens: 4, get: [[PORTAL_FRAME, 4]], text: "4 טוקנים ← 4 מסגרות שער" },
+  { tokens: 12, get: [[DIAMOND, 1]], text: "12 טוקנים ← יהלום" },
+];
+
+function renderTrade(body) {
+  const rows = TRADES.map((t, i) => `<li><button type="button" class="trade-btn" data-trade="${i}">${t.text}</button></li>`).join("");
+  body.innerHTML = `<h2>🧑‍🌾 הכפרי</h2><p>שלום! אפשר לסחור איתי. יש לכם ${saveState.tokens} טוקנים.</p><ul class="trade-list">${rows}</ul>`;
+  body.querySelectorAll("[data-trade]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const t = TRADES[Number(btn.dataset.trade)];
+      for (const [id, n] of t.give || []) {
+        if (countItem(inv, id) < n) {
+          showToast("אין לכם מספיק פריטים לעסקה הזו");
+          return;
+        }
+      }
+      if (t.tokens < 0 || (t.get && saveState.tokens < t.tokens)) {
+        showToast("אין לכם מספיק טוקנים");
+        return;
+      }
+      for (const [id, n] of t.give || []) removeItem(inv, id, n);
+      if (t.get) saveState.tokens -= t.tokens;
+      else saveState.tokens += t.tokens;
+      for (const [id, n] of t.get || []) addItem(inv, id, n);
+      refreshHotbar();
+      refreshStatus();
+      beep(620);
+      showToast(`עסקה בוצעה: ${t.text}`);
+      renderTrade(body);
+      persist();
+    });
+  });
+}
+
+// ---------- Furnace ----------
+let furnaceKey = null;
+const COOK_TIME = 5;
+
+function furnaceState(key) {
+  saveState.furnaces ||= {};
+  saveState.furnaces[key] ||= { input: null, output: null, progress: 0 };
+  return saveState.furnaces[key];
+}
+
+function openFurnace(hit) {
+  furnaceKey = `${currentWorldId}:${hit.x},${hit.y},${hit.z}`;
+  furnaceState(furnaceKey);
+  openOverlay("furnace");
+}
+
+function cookResult(stack) {
+  return stack ? ITEMS[stack.id]?.cook || 0 : 0;
+}
+
+function updateFurnaces(dt) {
+  if (!saveState?.furnaces) return;
+  for (const f of Object.values(saveState.furnaces)) {
+    const out = cookResult(f.input);
+    if (!out) {
+      f.progress = 0;
+      continue;
+    }
+    if (f.output && (f.output.id !== out || f.output.n >= 64)) continue;
+    f.progress += dt;
+    if (f.progress >= COOK_TIME) {
+      f.progress = 0;
+      f.input.n -= 1;
+      if (f.input.n <= 0) f.input = null;
+      if (f.output) f.output.n += 1;
+      else f.output = { id: out, n: 1 };
+      if (overlay === "furnace") renderFurnace(document.getElementById("overlay-body"));
+    }
+  }
+}
+
+function cookSlotHtml(stack, label) {
+  if (!stack) return `<span class="furnace-slot empty">${label}</span>`;
+  return `<span class="furnace-slot"><img src="${itemIcon(stack.id)}" alt="${itemName(stack.id)}"><b>${stack.n}</b></span>`;
+}
+
+function renderFurnace(body) {
+  const f = furnaceState(furnaceKey);
+  const pct = Math.round((f.progress / COOK_TIME) * 100);
+  body.innerHTML = `<h2>🔥 תנור</h2><p>מכניסים בשר נא, מחכים כמה שניות, ומוציאים בשר צלוי שממלא יותר לבבות.</p>
+    <div class="furnace-row">${cookSlotHtml(f.input, "ריק")} <span class="furnace-arrow">←</span> ${cookSlotHtml(f.output, "ריק")}</div>
+    <div class="furnace-progress"><div style="width:${pct}%"></div></div>
+    <div class="furnace-actions">
+      <button type="button" id="furnace-put">להכניס את הפריט שביד</button>
+      <button type="button" id="furnace-take-in">להחזיר את מה שבפנים</button>
+      <button type="button" id="furnace-take-out">לקחת את הצלוי</button>
+    </div>`;
+  body.querySelector("#furnace-put").addEventListener("click", () => {
+    const held = heldStack();
+    if (!held || !ITEMS[held.id]?.cook) {
+      showToast("אפשר לצלות רק בשר נא או עוף נא");
+      return;
+    }
+    if (f.input && f.input.id !== held.id) {
+      showToast("בתנור כבר יש סוג אחר של בשר");
+      return;
+    }
+    if (f.input) f.input.n += held.n;
+    else f.input = { id: held.id, n: held.n };
+    inv[selected] = null;
+    refreshHotbar();
+    renderFurnace(body);
+    persist();
+  });
+  body.querySelector("#furnace-take-in").addEventListener("click", () => {
+    if (f.input) addItem(inv, f.input.id, f.input.n);
+    f.input = null;
+    refreshHotbar();
+    renderFurnace(body);
+    persist();
+  });
+  body.querySelector("#furnace-take-out").addEventListener("click", () => {
+    if (f.output) addItem(inv, f.output.id, f.output.n);
+    f.output = null;
+    refreshHotbar();
+    renderFurnace(body);
+    persist();
+  });
 }
 
 function tryEat() {

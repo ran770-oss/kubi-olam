@@ -36,6 +36,7 @@ export const GLOWSTONE = 30;
 export const DRAGON_FRAME = 31;
 export const DRAGON_PORTAL = 32;
 export const SKYSTONE = 33;
+export const FURNACE = 34;
 export const PHOTO_BASE = 100;
 
 // Mining fields: hardness = seconds to break by hand (Infinity = unbreakable),
@@ -73,6 +74,7 @@ export const BLOCKS = {
   [DRAGON_FRAME]: { name: "מסגרת דרקון", solid: true, opaque: true, liquid: false, placeable: false, tiles: { top: 36, side: 36, bottom: 36 }, hardness: Infinity },
   [DRAGON_PORTAL]: { name: "שער הדרקון", solid: false, opaque: false, liquid: false, placeable: false, glass: true, tiles: { top: 37, side: 37, bottom: 37 }, hardness: Infinity },
   [SKYSTONE]: { name: "אבן שמיים", solid: true, opaque: true, liquid: false, placeable: true, tiles: { top: 38, side: 38, bottom: 38 }, hardness: 1.8, tool: "pickaxe", needs: 1 },
+  [FURNACE]: { name: "תנור", solid: true, opaque: true, liquid: false, placeable: true, tiles: { top: 40, side: 39, bottom: 40 }, hardness: 2.2, tool: "pickaxe", needs: 1 },
   [KEY]: { name: "מפתח", solid: false, opaque: false, liquid: false, placeable: false, key: true },
   [COAL_ORE]: { name: "עפרת פחם", solid: true, opaque: true, liquid: false, placeable: true, tiles: { top: 28, side: 28, bottom: 28 }, hardness: 2.2, tool: "pickaxe", needs: 1 },
   [IRON_ORE]: { name: "עפרת ברזל", solid: true, opaque: true, liquid: false, placeable: true, tiles: { top: 29, side: 29, bottom: 29 }, hardness: 2.6, tool: "pickaxe", needs: 2 },
@@ -85,7 +87,7 @@ export const PLACEABLE = [
   GRASS, DIRT, STONE, COBBLE, WOOD, PLANKS, LEAVES, SAND, GLASS,
   PORTAL_FRAME, SNOW, ICE, REDROCK, ASH, BASALT, FROSTLEAF, GIFT,
   COAL_ORE, IRON_ORE, CRAFT_TABLE,
-  DIAMOND_ORE, DIAMOND_BLOCK, NIGHTSTONE, GLOWSTONE, SKYSTONE,
+  DIAMOND_ORE, DIAMOND_BLOCK, NIGHTSTONE, GLOWSTONE, SKYSTONE, FURNACE,
 ];
 
 export function isSolid(id) {

@@ -1,18 +1,19 @@
 // Original blocky creatures for קובי דהן: passive animals, night monsters, and the dragon boss.
 import * as THREE from "three";
 import { AIR, HEIGHT, isSolid } from "./blocks.js";
-import { FEATHER, MEAT, WOOL, BONE, ARROW } from "./items.js";
+import { FEATHER, MEAT, WOOL, BONE, ARROW, PORK_RAW, BEEF_RAW, MUTTON_RAW, CHICKEN_RAW } from "./items.js";
 
 export const MOB_TYPES = {
-  pig: { name: "חזירון", passive: true, hp: 8, w: 0.8, h: 0.9, speed: 1.4, drops: [[MEAT, 1, 2]] },
-  sheep: { name: "כבשון", passive: true, hp: 8, w: 0.8, h: 1.1, speed: 1.3, drops: [[WOOL, 1, 2], [MEAT, 1, 1]] },
-  cow: { name: "פרון", passive: true, hp: 10, w: 0.9, h: 1.3, speed: 1.2, drops: [[MEAT, 1, 3]] },
-  chicken: { name: "תרנגולון", passive: true, hp: 4, w: 0.5, h: 0.7, speed: 1.6, drops: [[FEATHER, 1, 2], [MEAT, 1, 1]] },
+  pig: { name: "חזירון", passive: true, hp: 8, w: 0.8, h: 0.9, speed: 1.4, drops: [[PORK_RAW, 1, 3]] },
+  sheep: { name: "כבשון", passive: true, hp: 8, w: 0.8, h: 1.1, speed: 1.3, drops: [[WOOL, 1, 2], [MUTTON_RAW, 1, 2]] },
+  cow: { name: "פרון", passive: true, hp: 10, w: 0.9, h: 1.3, speed: 1.2, drops: [[BEEF_RAW, 1, 3]] },
+  chicken: { name: "תרנגולון", passive: true, hp: 4, w: 0.5, h: 0.7, speed: 1.6, drops: [[FEATHER, 1, 2], [CHICKEN_RAW, 1, 1]] },
   walker: { name: "הולך הלילה", hp: 20, w: 0.6, h: 1.9, speed: 2.2, damage: 3, drops: [[MEAT, 0, 1]] },
   boomer: { name: "מתפוצץ", hp: 16, w: 0.6, h: 1.7, speed: 2.4, damage: 0, drops: [] },
   archer: { name: "קשת העצמות", hp: 16, w: 0.6, h: 1.9, speed: 2.0, damage: 2, drops: [[BONE, 1, 2], [ARROW, 0, 2]] },
   shadow: { name: "צל גבוה", hp: 30, w: 0.6, h: 2.9, speed: 2.6, damage: 4, drops: [] },
   dragon: { name: "דרקון הסער", hp: 120, w: 4, h: 2, speed: 6, damage: 5, drops: [] },
+  villager: { name: "כפרי", passive: true, friendly: true, hp: 20, w: 0.6, h: 1.9, speed: 1.1, drops: [] },
 };
 
 function box(w, h, d, color) {
@@ -104,6 +105,29 @@ export function makeMobMesh(type) {
     part(g, 0.14, 1.2, 0.14, 0x14101c, 0.34, 1.9, 0);
     leg(-0.13, 0, 0, 0.16, 1.3, 0x100c18);
     leg(0.13, 0, 0, 0.16, 1.3, 0x100c18);
+  }
+  g.userData.legs = legs;
+  return g;
+}
+
+export function makeVillagerMesh() {
+  const g = new THREE.Group();
+  const legs = [];
+  const robe = 0x3f7fbf;
+  part(g, 0.6, 0.75, 0.36, robe, 0, 1.05, 0);
+  part(g, 0.66, 0.22, 0.42, 0x8a5a2a, 0, 0.72, 0);
+  part(g, 0.5, 0.5, 0.5, 0xe0b48a, 0, 1.68, 0);
+  part(g, 0.54, 0.14, 0.54, 0x6b4a2a, 0, 1.95, 0);
+  part(g, 0.12, 0.16, 0.16, 0xd8a67c, 0, 1.64, -0.32);
+  eyes(g, 1.74, -0.26, 0.12, 0x2a6a3a);
+  part(g, 0.3, 0.3, 0.12, 0xc8b48a, -0.2, 1.62, 0.24);
+  const arms = part(g, 0.7, 0.2, 0.24, robe, 0, 1.2, -0.26);
+  void arms;
+  for (const x of [-0.15, 0.15]) {
+    const m = part(g, 0.22, 0.68, 0.24, 0x3a3a5a, x, 0.34, 0);
+    m.geometry.translate(0, -0.34, 0);
+    m.position.y = 0.68;
+    legs.push(m);
   }
   g.userData.legs = legs;
   return g;
