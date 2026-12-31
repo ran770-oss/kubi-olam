@@ -37,6 +37,9 @@ export const PORK_COOKED = 221;
 export const BEEF_COOKED = 222;
 export const MUTTON_COOKED = 223;
 export const CHICKEN_COOKED = 224;
+export const IRON_INGOT = 225;
+export const SHADOW_PEARL = 226;
+export const SIREN_SHARD = 227;
 
 export const STACK_MAX = 64;
 export const INV_SIZE = 36;
@@ -69,6 +72,9 @@ export const ITEMS = {
   [BEEF_COOKED]: { name: "בשר פרון צלוי", kind: "food", food: 8, tint: "#8a4522" },
   [MUTTON_COOKED]: { name: "בשר כבשון צלוי", kind: "food", food: 7, tint: "#a05a30" },
   [CHICKEN_COOKED]: { name: "עוף צלוי", kind: "food", food: 6, tint: "#d69a4a" },
+  [IRON_INGOT]: { name: "מטיל ברזל", kind: "ingot" },
+  [SHADOW_PEARL]: { name: "פנינת הצל", kind: "pearl" },
+  [SIREN_SHARD]: { name: "רסיס צופר", kind: "shard" },
 };
 
 export function isTool(id) {
@@ -226,6 +232,7 @@ export const RECIPES = [
   { out: [DIAMOND, 4], shapeless: [DIAMOND_BLOCK], text: "בלוק יהלום ← 4 יהלומים" },
   { out: [FURNACE, 1], shaped: ["CCC", "C.C", "CCC"], key: { C: COBBLE }, text: "8 חלוקי אבן מסביב ← תנור (צולים בו בשר נא)" },
   { out: [BUCKET, 1], shaped: ["I.I", ".I."], key: { I: IRON_ORE }, text: "3 עפרות ברזל בצורת V ← דלי מים (שופכים מים ליד לבה ומקבלים אבן לילה)" },
+  { out: [IRON_INGOT, 1], shapeless: [IRON_ORE, COAL_ORE], text: "עפרת ברזל ופחם ← מטיל ברזל (אפשר גם להשיג מגולם הברזל). מטילי ברזל עובדים כמו עפרת ברזל ביצירה" },
 ];
 
 function patternGrid(recipe) {
@@ -265,7 +272,10 @@ function mirror(shape) {
 // grid: array of size*size stacks (or null). Returns recipe or null.
 export function matchRecipe(grid, size) {
   const cells = [];
-  for (let i = 0; i < size * size; i++) cells.push(grid[i]?.id || 0);
+  for (let i = 0; i < size * size; i++) {
+    const id = grid[i]?.id || 0;
+    cells.push(id === IRON_INGOT ? IRON_ORE : id);
+  }
   const square = [];
   for (let r = 0; r < size; r++) square.push(cells.slice(r * size, r * size + size));
   const shape = trim(square, size);

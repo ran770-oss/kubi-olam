@@ -1,7 +1,7 @@
 // Original procedural pixel-art textures for קובי דהן. 32x32 tiles, drawn once into an atlas.
 const TILE = 32;
 const COLS = 8;
-const ROWS = 6;
+const ROWS = 7;
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -589,6 +589,106 @@ function drawSkystone(ctx, ox, oy, rand) {
   speckles(ctx, ox, oy, rand, 10, ["#b8b388", "#f4f0d4"]);
 }
 
+
+function drawSandstoneSide(ctx, ox, oy, rand) {
+  paintNoise(ctx, ox, oy, rand, ["#c8ad6e", "#d2b878", "#dcc284", "#e4cc90", "#cdb378"], { grain: 0.3 });
+  for (const y of [0, 1, 10, 11, 21, 22, 31]) for (let x = 0; x < TILE; x++) if (rand() > 0.2) put(ctx, ox, oy, x, y, y % 11 === 1 ? "#b89a5a" : "#efdca4");
+  speckles(ctx, ox, oy, rand, 10, ["#b3945a", "#f4e4b0"]);
+}
+
+function drawSandstoneTop(ctx, ox, oy, rand) {
+  paintNoise(ctx, ox, oy, rand, ["#d8c080", "#e0c98a", "#e8d296", "#efdba4", "#dcc68a"], { grain: 0.35 });
+  speckles(ctx, ox, oy, rand, 8, ["#c4a868", "#f8ecc0"]);
+}
+
+function drawCactusSide(ctx, ox, oy, rand) {
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const rib = x % 6;
+      let c = rib === 0 ? "#1f5a22" : rib === 3 ? "#4fae46" : "#2f7f2e";
+      if (rand() > 0.92) c = "#3c9438";
+      put(ctx, ox, oy, x, y, c);
+    }
+  }
+  for (let y = 2; y < TILE; y += 6) for (let x = 3; x < TILE; x += 6) { put(ctx, ox, oy, x, y, "#e8e0b0"); put(ctx, ox, oy, x + 1, y, "#f4f0d0"); }
+}
+
+function drawCactusTop(ctx, ox, oy, rand) {
+  rect(ctx, ox, oy, 0, 0, TILE, TILE, "#2f7f2e");
+  rect(ctx, ox, oy, 3, 3, 26, 26, "#4aa342");
+  rect(ctx, ox, oy, 8, 8, 16, 16, "#62b856");
+  for (let i = 0; i < TILE; i += 6) { put(ctx, ox, oy, i, 0, "#e8e0b0"); put(ctx, ox, oy, 0, i, "#e8e0b0"); }
+  void rand;
+}
+
+function drawDryGrassTop(ctx, ox, oy, rand) {
+  paintNoise(ctx, ox, oy, rand, ["#9a9a3e", "#a8a646", "#b6b04e", "#c2ba58", "#8f9038", "#cdc46a"], { grain: 0.5 });
+  for (let i = 0; i < 22; i++) {
+    const x = (rand() * TILE) | 0;
+    const y = (rand() * TILE) | 0;
+    put(ctx, ox, oy, x, y, rand() > 0.5 ? "#d8cc78" : "#7a7a2c");
+    put(ctx, ox, oy, x, y + 1, rand() > 0.5 ? "#c8bc68" : "#86862f");
+  }
+}
+
+function drawDryGrassSide(ctx, ox, oy, rand) {
+  dirtBase(ctx, ox, oy, rand);
+  grassFringe(ctx, ox, oy, rand, ["#8f9038", "#a8a646", "#b6b04e", "#c2ba58", "#cdc46a"]);
+}
+
+function drawAcaciaSide(ctx, ox, oy, rand) {
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      let c = x % 5 === 0 ? "#6e6a66" : ["#9a9692", "#a6a29c", "#8e8a86"][Math.floor(x / 5) % 3];
+      if (rand() > 0.9) c = "#b4b0aa";
+      if ((y + x * 3) % 17 === 0) c = "#5e5a56";
+      put(ctx, ox, oy, x, y, c);
+    }
+  }
+}
+
+function drawAcaciaTop(ctx, ox, oy, rand) {
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const d = Math.max(Math.abs(x - 15.5), Math.abs(y - 15.5));
+      const ring = Math.floor(d) % 4 === 0;
+      put(ctx, ox, oy, x, y, ring ? "#7a4a2a" : rand() > 0.85 ? "#c8703a" : "#b8602e");
+    }
+  }
+}
+
+function drawAcaciaLeaves(ctx, ox, oy, rand) {
+  leafTexture(ctx, ox, oy, rand, ["#4f7a22", "#5c8a28", "#6a9a2e", "#78a836", "#86b640", "#446a1c"], 0.2);
+}
+
+function drawFortBrick(ctx, ox, oy, rand) {
+  const rows = 4;
+  const h = TILE / rows;
+  for (let row = 0; row < rows; row++) {
+    const offset = row % 2 === 0 ? 0 : 8;
+    for (let y = row * h; y < row * h + h; y++) {
+      for (let x = 0; x < TILE; x++) {
+        const mortar = y % h === 0 || (x + offset) % 16 === 0;
+        let c = mortar ? "#120c14" : pick(rand, ["#2e2233", "#362838", "#3e2e40", "#2a1e2e"]);
+        if (!mortar && rand() > 0.94) c = "#4a3650";
+        put(ctx, ox, oy, x, y, c);
+      }
+    }
+  }
+}
+
+function drawFire(ctx, ox, oy, rand) {
+  ctx.clearRect(ox, oy, TILE, TILE);
+  for (let x = 0; x < TILE; x++) {
+    const flame = 10 + Math.round(Math.sin(x * 0.7) * 4 + rand() * 8 + (x % 5 === 0 ? 6 : 0));
+    for (let y = TILE - 1; y >= TILE - flame && y >= 0; y--) {
+      const t = (TILE - 1 - y) / Math.max(1, flame);
+      const c = t < 0.25 ? "#fff0a0" : t < 0.5 ? "#ffc040" : t < 0.78 ? "#f07820" : "#d0401a";
+      put(ctx, ox, oy, x, y, c);
+    }
+  }
+}
+
 const DRAWERS = [
   drawGrassTop,
   drawGrassSide,
@@ -631,6 +731,17 @@ const DRAWERS = [
   drawSkystone,
   drawFurnaceFront,
   drawFurnaceTop,
+  drawSandstoneSide,
+  drawSandstoneTop,
+  drawCactusSide,
+  drawCactusTop,
+  drawDryGrassTop,
+  drawDryGrassSide,
+  drawAcaciaSide,
+  drawAcaciaTop,
+  drawAcaciaLeaves,
+  drawFortBrick,
+  drawFire,
 ];
 
 let atlasCache = null;

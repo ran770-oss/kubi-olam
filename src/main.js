@@ -16,6 +16,7 @@ import {
   REDROCK,
   CRAFT_TABLE,
   FURNACE,
+  FIRE,
   WATER,
   isSolid,
   tileFor,
@@ -30,6 +31,9 @@ import {
   ARROW,
   BUCKET,
   DRAGON_EGG,
+  IRON_INGOT,
+  SHADOW_PEARL,
+  SIREN_SHARD,
   PORK_COOKED,
   BEEF_COOKED,
   PICK_IRON,
@@ -252,6 +256,14 @@ function itemIcon(id) {
   } else if (def.kind === "trophy") {
     for (let y = 2; y < 14; y++) for (let x = 4; x < 12; x++) if ((x - 8) ** 2 / 14 + (y - 8.5) ** 2 / 34 < 1) px(x, y, 1, 1, (x + y) % 3 === 0 ? "#3a2a5a" : "#5a3f86");
     px(6, 5, 2, 2, "#9dff7a");
+  } else if (def.kind === "ingot") {
+    px(3, 8, 10, 4, "#c8ccd2"); px(4, 6, 8, 2, "#e6e9ed"); px(3, 12, 10, 1, "#8a8f96"); px(5, 7, 3, 1, "#ffffff");
+  } else if (def.kind === "pearl") {
+    for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) if ((x - 8) ** 2 + (y - 8) ** 2 < 24) px(x, y, 1, 1, (x + y) % 4 === 0 ? "#1f6a5a" : "#2f9a80");
+    px(6, 5, 2, 2, "#b8ffe8");
+  } else if (def.kind === "shard") {
+    for (let i = 0; i < 9; i++) px(4 + Math.floor(i / 2), 12 - i, 3, 1, i % 2 ? "#e0303a" : "#f0606a");
+    px(6, 5, 1, 3, "#ffffff");
   } else if (id === WOOL) {
     for (let y = 4; y < 12; y++) for (let x = 3; x < 13; x++) px(x, y, 1, 1, (x * 3 + y) % 4 === 0 ? "#d8d8d8" : "#f4f4f4");
   } else if (id === FEATHER) {
@@ -805,6 +817,11 @@ function updateTarget(dt) {
   }
   if (fresh && tryTalkToVillager()) {
     placeLatch = true;
+    return;
+  }
+  if (fresh && heldStack()?.id === SHADOW_PEARL) {
+    placeLatch = true;
+    throwPearl();
     return;
   }
   if (fresh && hit && hit.id === FURNACE) {
@@ -1876,6 +1893,15 @@ function mobInSight(maxDist = 4) {
 }
 
 function hitMob(m) {
+  if (m.type === "hero") {
+    vanishHero(m, true);
+    return;
+  }
+  if (m.type === "trader") {
+    showToast("ג'ון טלקס: היי! לחצו עליי לחיצה ימנית (או הנחה) כדי לקבל מתנה");
+    return;
+  }
+  if (m.type === "golem") m.angry = true;
   if (m.type === "villager") {
     showToast("הכפרי ידידותי! לחצו לחיצה ימנית כדי לסחור איתו");
     return;
@@ -1975,11 +2001,14 @@ function trySpawnMobs(dt) {
       spawnMob(types[Math.floor(Math.random() * types.length)], spot.x, spot.y, spot.z);
     }
   }
+  updateGolems();
+  updateLegends(dt);
   const nightOk = isNight() || currentWorldId === "fire";
   if (nightOk && hostile < 6) {
     const spot = surfaceSpot(12, 26);
     if (spot && !(world.villageAt && world.villageAt(spot.x, spot.z, 19))) {
-      const types = currentWorldId === "fire" ? ["walker", "boomer", "shadow"] : ["walker", "walker", "boomer", "archer", "shadow"];
+      const fort = currentWorldId === "fire" && world.fortressAt ? world.fortressAt(spot.x, spot.z, 30) : null;
+      const types = fort ? ["ember", "ember", "walker", "shadow"] : currentWorldId === "fire" ? ["walker", "boomer", "shadow"] : ["walker", "walker", "boomer", "archer", "shadow"];
       spawnMob(types[Math.floor(Math.random() * types.length)], spot.x, spot.y, spot.z);
     }
   }
@@ -2186,11 +2215,20 @@ function updateMobs(dt) {
         }
       }
     }
-    if (m.type === "villager") {
+    if (hazardDamageMob(m, dt)) continue;
+    if (m.type === "villager" || m.type === "trader") {
       updateVillager(m, dt);
       continue;
     }
-    if (!def.passive && day) {
+    if (m.type === "hero") {
+      updateHero(m, dt);
+      continue;
+    }
+    if (m.type === "golem") {
+      updateGolem(m, dt);
+      continue;
+    }
+    if (!def.passive && day && m.type !== "ember") {
       // night monsters burn away in daylight
       m.burn = (m.burn || 0) + dt;
       if (m.burn > 2.5) {
@@ -2243,7 +2281,14 @@ function updateMobs(dt) {
       }
       if (dist > 24) speed = 0;
     } else {
-      // walker and shadow chase
+      // walker, shadow, ember and siren chase
+      if (m.type === "siren") {
+        m.sirenTimer = (m.sirenTimer || 0) - dt;
+        if (m.sirenTimer <= 0 && dist < 40) {
+          m.sirenTimer = 2.6;
+          sirenSound();
+        }
+      }
       if (dist < 28) {
         faceTowards(m, player.x, player.z);
         speed = def.speed;
@@ -2289,8 +2334,12 @@ function updateMobs(dt) {
   }
   renderHearts();
 
-  // lava hurts
-  if (world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.3), Math.floor(player.z)) === LAVA) hurtPlayer(2);
+  // lava and fire hurt the player
+  const feetId = world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.1), Math.floor(player.z));
+  const bodyId = world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.9), Math.floor(player.z));
+  if (feetId === LAVA || bodyId === LAVA) hurtPlayer(2);
+  else if (feetId === FIRE || bodyId === FIRE) hurtPlayer(1);
+  updateBiomeNotice();
 
   // fall off the dragon island
   if (currentWorldId === "dragon" && player.y < 2) {
@@ -2461,6 +2510,26 @@ function villagerInSight() {
 }
 
 function tryTalkToVillager() {
+  const trader = traderInSight();
+  if (trader) {
+    const day = Math.floor(dayTime + 0.5);
+    if (traderGiftDay === day || trader.gifted) {
+      showToast("ג'ון טלקס: כבר קיבלת ממני מתנה היום! תחזור מחר 😊");
+      return true;
+    }
+    trader.gifted = true;
+    traderGiftDay = day;
+    const gifts = [[IRON_INGOT, 2, "2 מטילי ברזל"], [MEAT, 3, "3 אוכל"], [SHADOW_PEARL, 1, "פנינת הצל"], [ARROW, 4, "4 חצים"]];
+    const [id, n, label] = gifts[Math.floor(Math.random() * gifts.length)];
+    addItem(inv, id, n);
+    saveState.tokens += 1;
+    refreshHotbar();
+    refreshStatus();
+    beep(820);
+    showToast("ג'ון טלקס נתן לכם מתנה: " + label + " וטוקן אחד!");
+    persist();
+    return true;
+  }
   if (!villagerInSight()) return false;
   openOverlay("trade");
   return true;
@@ -2639,6 +2708,293 @@ function convertLavaNear(x, y, z) {
   if (changed) showToast("הלבה התקררה והפכה לאבן לילה!");
 }
 
+
+// ---------- Lava and fire hurt every creature ----------
+function hazardAt(x, y, z) {
+  const a = world.getBlock(Math.floor(x), Math.floor(y + 0.1), Math.floor(z));
+  const b = world.getBlock(Math.floor(x), Math.floor(y + 0.9), Math.floor(z));
+  if (a === LAVA || b === LAVA) return LAVA;
+  if (a === FIRE || b === FIRE) return FIRE;
+  return 0;
+}
+
+// Returns true if the mob died.
+function hazardDamageMob(m, dt) {
+  const hz = hazardAt(m.x, m.y, m.z);
+  if (!hz) {
+    m.hazardTimer = 0;
+    return false;
+  }
+  if (hz === FIRE && MOB_TYPES[m.type].fireproof) return false;
+  if (m.type === "hero") return false;
+  m.hazardTimer = (m.hazardTimer || 0) + dt;
+  if (m.hazardTimer < 0.5) return false;
+  m.hazardTimer = 0;
+  m.hp -= hz === LAVA ? 3 : 1;
+  m.hurt = 0.25;
+  if (hz === LAVA) m.vy = Math.max(m.vy || 0, 4);
+  if (m.hp <= 0) {
+    killMob(m);
+    return true;
+  }
+  return false;
+}
+
+// ---------- Iron golem ----------
+const HOSTILE_FOR_GOLEM = new Set(["walker", "boomer", "archer", "shadow", "siren", "ember"]);
+
+function updateGolems() {
+  if (currentWorldId !== "meadow" || !world.villagesNear || !player) return;
+  const pcx = Math.floor(player.x / 16);
+  const pcz = Math.floor(player.z / 16);
+  const near = world.villagesNear(pcx, pcz).filter((v) => Math.hypot(v.x - player.x, v.z - player.z) < 60);
+  for (const v of near) {
+    const here = mobs.filter((m) => m.type === "golem" && m.village && m.village.x === v.x && m.village.z === v.z);
+    if (here.length >= 1) continue;
+    const x = v.x + 3.5;
+    const z = v.z + 3.5;
+    const y = groundBelow(world, x, z, v.y + 4);
+    if (y === null) continue;
+    const m = spawnMob("golem", x, y, z);
+    m.village = { x: v.x, z: v.z, y: v.y };
+  }
+  for (const m of mobs) {
+    if (m.type === "golem" && Math.hypot(m.x - player.x, m.z - player.z) > 80) m.dead = true;
+  }
+}
+
+function golemStrike(m, target) {
+  target.hp -= MOB_TYPES.golem.damage;
+  target.hurt = 0.25;
+  const dx = target.x - m.x;
+  const dz = target.z - m.z;
+  const len = Math.hypot(dx, dz) || 1;
+  target.kx = (dx / len) * 7;
+  target.kz = (dz / len) * 7;
+  target.vy = Math.max(target.vy || 0, 7);
+  beep(140);
+  if (target.hp <= 0) killMob(target);
+}
+
+function updateGolem(m, dt) {
+  let target = null;
+  let best = 18;
+  for (const o of mobs) {
+    if (o.dead || !HOSTILE_FOR_GOLEM.has(o.type)) continue;
+    const d = Math.hypot(o.x - m.x, o.z - m.z);
+    if (d < best) {
+      best = d;
+      target = o;
+    }
+  }
+  const pd = Math.hypot(player.x - m.x, player.z - m.z);
+  let speed = 0;
+  if (target) {
+    faceTowards(m, target.x, target.z);
+    speed = MOB_TYPES.golem.speed * 1.5;
+    if (best < 2.2 && Math.abs(target.y - m.y) < 3 && m.attack <= 0) {
+      m.attack = 1.0;
+      golemStrike(m, target);
+    }
+  } else if (m.angry && hp() > 0) {
+    faceTowards(m, player.x, player.z);
+    speed = MOB_TYPES.golem.speed * 1.4;
+    if (pd < 2.4 && Math.abs(player.y - m.y) < 3 && m.attack <= 0) {
+      m.attack = 1.1;
+      hurtPlayer(MOB_TYPES.golem.damage, m.x, m.z);
+    }
+    if (pd > 30) m.angry = false;
+  } else {
+    m.timer -= dt;
+    if (m.timer <= 0) {
+      m.timer = 3 + Math.random() * 4;
+      m.walking = Math.random() > 0.4;
+      m.yaw = Math.random() * Math.PI * 2;
+    }
+    const home = m.village;
+    if (home && Math.hypot(m.x - home.x, m.z - home.z) > 14) faceTowards(m, home.x, home.z);
+    speed = m.walking ? MOB_TYPES.golem.speed * 0.7 : 0;
+  }
+  moveMob(m, dt, speed);
+  m.mesh.position.set(m.x, m.y, m.z);
+  m.mesh.rotation.y = m.yaw + Math.PI;
+  const legs = m.mesh.userData.legs || [];
+  m.walkPhase = (m.walkPhase || 0) + dt * speed * 4;
+  legs.forEach((l, i) => { l.rotation.x = speed > 0 ? Math.sin(m.walkPhase + (i % 2) * Math.PI) * 0.5 : 0; });
+  const arms = m.mesh.userData.arms || [];
+  arms.forEach((a, i) => { a.rotation.x = m.attack > 0.6 ? -1.2 : speed > 0 ? Math.sin(m.walkPhase + i * Math.PI) * 0.3 : 0; });
+  const flash = m.hurt > 0;
+  m.mesh.traverse((obj) => {
+    if (obj.material && obj.material.emissive) obj.material.emissive.setHex(flash ? 0xaa2222 : 0x000000);
+  });
+}
+
+// ---------- Legends: הירובריין, רוס סירנה, ג'ון טלקס ----------
+let legendTimer = 6;
+let heroCooldown = 20;
+let sirenCooldown = 45;
+let traderGiftDay = -1;
+
+function isDuskOrNight() {
+  const sunY = Math.sin(dayTime * Math.PI * 2);
+  return sunY < 0.25;
+}
+
+function sirenSound() {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sawtooth";
+    const t = ctx.currentTime;
+    osc.frequency.setValueAtTime(500, t);
+    osc.frequency.linearRampToValueAtTime(1100, t + 0.6);
+    osc.frequency.linearRampToValueAtTime(500, t + 1.2);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.05, t + 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 1.35);
+    osc.onended = () => ctx.close();
+  } catch {
+    // Audio is optional.
+  }
+}
+
+function vanishHero(m, puffed = true) {
+  if (m.dead) return;
+  m.dead = true;
+  if (puffed) burst(scene, m.x, m.y + 1, m.z, 0xffffff);
+  heroCooldown = 60 + Math.random() * 90;
+}
+
+function updateHero(m) {
+  const d = Math.hypot(player.x - m.x, player.z - m.z);
+  faceTowards(m, player.x, player.z);
+  m.mesh.rotation.y = m.yaw + Math.PI;
+  m.mesh.position.set(m.x, m.y, m.z);
+  // glowing white eyes
+  m.mesh.traverse((obj) => {
+    if (obj.material && obj.material.emissive && obj.material.color && obj.material.color.getHex() === 0xffffff) obj.material.emissive.setHex(0xffffff);
+  });
+  if (d < 14 || !isDuskOrNight() || m.age > 75 || d > 70) vanishHero(m);
+}
+
+function updateLegends(dt) {
+  legendTimer -= dt;
+  heroCooldown -= dt;
+  sirenCooldown -= dt;
+  if (legendTimer > 0) return;
+  legendTimer = 5;
+  if (currentWorldId !== "meadow" || !player) return;
+
+  // הירובריין: rarely, far away, at dusk or night
+  if (heroCooldown <= 0 && isDuskOrNight() && !mobs.some((m) => m.type === "hero")) {
+    heroCooldown = 25;
+    if (Math.random() < 0.3) {
+      const spot = surfaceSpot(30, 44);
+      if (spot) spawnMob("hero", spot.x, spot.y, spot.z);
+    }
+  }
+  for (const m of mobs) if (m.type === "hero" && (!isDuskOrNight())) vanishHero(m);
+
+  // רוס סירנה: rare night hunter
+  if (sirenCooldown <= 0 && isNight() && !mobs.some((m) => m.type === "siren")) {
+    sirenCooldown = 40;
+    if (Math.random() < 0.35) {
+      const spot = surfaceSpot(22, 34);
+      if (spot) {
+        spawnMob("siren", spot.x, spot.y, spot.z);
+        sirenSound();
+        showToast("📢 שומעים צופר מרחוק... רוס סירנה בסביבה!");
+      }
+    }
+  }
+
+  // ג'ון טלקס: a friendly traveler who wanders near villages
+  if (world.villagesNear && !mobs.some((m) => m.type === "trader")) {
+    const pcx = Math.floor(player.x / 16);
+    const pcz = Math.floor(player.z / 16);
+    const v = world.villagesNear(pcx, pcz).find((vv) => Math.hypot(vv.x - player.x, vv.z - player.z) < 70);
+    if (v) {
+      const x = v.x + 6.5;
+      const z = v.z - 5.5;
+      const y = groundBelow(world, x, z, v.y + 4);
+      if (y !== null) {
+        const m = spawnMob("trader", x, y, z);
+        m.village = { x: v.x, z: v.z, y: v.y };
+      }
+    }
+  }
+  for (const m of mobs) if (m.type === "trader" && Math.hypot(m.x - player.x, m.z - player.z) > 90) m.dead = true;
+}
+
+function traderInSight() {
+  const eye = player.eye();
+  const dir = lookDir();
+  for (const m of mobs) {
+    if (m.type !== "trader" || m.dead) continue;
+    const d = rayBox(eye, dir, mobBox(m), 5);
+    if (d !== null) return m;
+  }
+  return null;
+}
+
+// ---------- פנינת הצל: throw to teleport ----------
+function throwPearl() {
+  const stack = heldStack();
+  if (!stack || stack.id !== SHADOW_PEARL) return;
+  const eye = player.eye();
+  const dir = lookDir();
+  let last = null;
+  for (let t = 0.6; t <= 26; t += 0.4) {
+    const x = eye.x + dir.x * t;
+    const y = eye.y + dir.y * t - 0.012 * t * t;
+    const z = eye.z + dir.z * t;
+    if (y < 1 || y >= 55) break;
+    const id = world.getBlock(Math.floor(x), Math.floor(y), Math.floor(z));
+    if (isSolid(id)) break;
+    last = { x, y, z };
+  }
+  if (!last) {
+    showToast("פנינת הצל לא מצאה לאן להגיע");
+    return;
+  }
+  world.updateAround(last.x, last.z);
+  let fy = Math.floor(last.y);
+  // drop down to the ground if thrown into the air, and step up out of floors
+  for (let i = 0; i < 3 && isSolid(world.getBlock(Math.floor(last.x), fy, Math.floor(last.z))); i++) fy++;
+  for (let i = 0; i < 40 && fy > 1 && !isSolid(world.getBlock(Math.floor(last.x), fy - 1, Math.floor(last.z))); i++) fy--;
+  const ground = world.getBlock(Math.floor(last.x), fy - 1, Math.floor(last.z));
+  burst(scene, player.x, player.y + 1, player.z, 0x9a60ff);
+  player.x = Math.floor(last.x) + 0.5;
+  player.z = Math.floor(last.z) + 0.5;
+  player.y = fy + 0.01;
+  player.vy = 0;
+  burst(scene, player.x, player.y + 1, player.z, 0x9a60ff);
+  beep(900);
+  stack.n -= 1;
+  if (stack.n <= 0) inv[selected] = null;
+  refreshHotbar();
+  showToast("פנינת הצל שיגרה אתכם!");
+  if (ground === LAVA) hurtPlayer(2);
+  persist();
+}
+
+// ---------- Biome notice ----------
+let lastBiome = "";
+const BIOME_NAMES = { plains: "🌿 מישורי דשא", snow: "❄️ ביום שלג", desert: "🏜️ ביום מדבר", savanna: "🌾 ביום סוואנה" };
+function updateBiomeNotice() {
+  if (currentWorldId !== "meadow" || !world.biomeAt || !player) return;
+  const b = world.biomeAt(Math.floor(player.x), Math.floor(player.z));
+  if (b !== lastBiome) {
+    if (lastBiome) showToast(BIOME_NAMES[b] || b);
+    lastBiome = b;
+  }
+}
+
 async function boot() {
   photos = await loadPhotoBlocks();
   setupHotbar();
@@ -2664,6 +3020,12 @@ async function boot() {
       get dragon() { return dragon ? { hp: dragon.hp, mode: dragon.mode } : null; },
       setDay(t) { dayTime = t; },
       spawnMob,
+      get mobList() { return mobs; },
+      biomeAt: (x, z) => world.biomeAt(x, z),
+      fortressesNear: (cx, cz) => world.fortressesNear(cx, cz),
+      addItem: (id, n) => addItem(inv, id, n),
+      hurtPlayer,
+      killMob,
       findFrame: () => findFrame((x, y, z) => world.getBlock(x, y, z), Math.floor(player.x), Math.floor(player.y), Math.floor(player.z)),
     };
   }

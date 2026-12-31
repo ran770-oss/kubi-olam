@@ -30,6 +30,13 @@ import {
   LAVA,
   REDROCK,
   SAND,
+  SANDSTONE,
+  CACTUS,
+  DRY_GRASS,
+  ACACIA_WOOD,
+  ACACIA_LEAVES,
+  FORT_BRICK,
+  FIRE,
   SEA,
   SNOW,
   STONE,
@@ -173,6 +180,91 @@ export class World {
     return Math.max(2, Math.min(HEIGHT - 8, Math.floor(8 + hills * 22 + ridge * 6)));
   }
 
+
+  // Overworld biomes inside עולם הדשא: plains, snow, desert and savanna, chosen by slow climate noise.
+  // The area around the spawn stays plains so the start of the game looks familiar.
+  biomeAt(x, z) {
+    if (this.dimension !== "meadow") return "plains";
+    const d = Math.hypot(x, z);
+    if (d < 70) return "plains";
+    const temp = fbm2(x * 0.006 + 31, z * 0.006 - 17, this.seed + 3001, 3);
+    const moist = fbm2(x * 0.0065 - 53, z * 0.0065 + 29, this.seed + 3002, 3);
+    // dither the borders a little so they look natural instead of straight
+    const jitter = (rand2(x, z, this.seed + 3003) - 0.5) * 0.05;
+    const fade = Math.min(1, (d - 70) / 30);
+    const t = temp + jitter;
+    if (t < 0.5 - 0.13 * fade) return "snow";
+    if (t > 0.5 + 0.12 * fade) return moist + jitter < 0.5 ? "desert" : "savanna";
+    return "plains";
+  }
+
+  biomeTop(biome) {
+    if (biome === "snow") return SNOW;
+    if (biome === "desert") return SAND;
+    if (biome === "savanna") return DRY_GRASS;
+    return GRASS;
+  }
+
+  plantCactus(data, lx, baseY, lz, x, z) {
+    const tall = 2 + Math.floor(rand2(x, z, this.seed + 3010) * 2);
+    for (let i = 0; i < tall; i++) {
+      const y = baseY + i;
+      if (y >= HEIGHT) break;
+      data[localIndex(lx, y, lz)] = CACTUS;
+    }
+  }
+
+  // Flat-topped savanna tree: a trunk that leans, with a wide thin canopy.
+  plantSavannaTree(data, lx, baseY, lz, x, z) {
+    const trunk = 4 + Math.floor(rand2(x, z, this.seed + 3011) * 2);
+    const dirX = rand2(x, z, this.seed + 3012) > 0.5 ? 1 : -1;
+    const dirZ = rand2(x, z, this.seed + 3013) > 0.5 ? 1 : 0;
+    let tx = lx;
+    let tz = lz;
+    for (let i = 0; i < trunk; i++) {
+      if (i === 2) {
+        tx += dirX;
+        tz += dirZ;
+      }
+      const y = baseY + i;
+      if (y >= HEIGHT || tx < 0 || tz < 0 || tx >= CHUNK || tz >= CHUNK) break;
+      data[localIndex(tx, y, tz)] = ACACIA_WOOD;
+    }
+    const top = baseY + trunk;
+    for (let dy = 0; dy <= 1; dy++) {
+      const radius = dy === 0 ? 3 : 2;
+      for (let dz = -radius; dz <= radius; dz++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          if (Math.abs(dx) === radius && Math.abs(dz) === radius) continue;
+          const cxp = tx + dx;
+          const czp = tz + dz;
+          const y = top + dy;
+          if (cxp < 0 || czp < 0 || cxp >= CHUNK || czp >= CHUNK || y >= HEIGHT) continue;
+          const idx = localIndex(cxp, y, czp);
+          if (data[idx] === AIR) data[idx] = ACACIA_LEAVES;
+        }
+      }
+    }
+  }
+
+  // Snowy trees get a cap of snow on their top leaves.
+  snowCapTree(data, lx, baseY, lz) {
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const cxp = lx + dx;
+        const czp = lz + dz;
+        if (cxp < 0 || czp < 0 || cxp >= CHUNK || czp >= CHUNK) continue;
+        for (let y = Math.min(HEIGHT - 2, baseY + 9); y > baseY; y--) {
+          const idx = localIndex(cxp, y, czp);
+          if (data[idx] === FROSTLEAF) {
+            if (y + 1 < HEIGHT && data[localIndex(cxp, y + 1, czp)] === AIR) data[localIndex(cxp, y + 1, czp)] = SNOW;
+            break;
+          }
+        }
+      }
+    }
+  }
+
   generateChunk(cx, cz) {
     const data = new Uint16Array(CHUNK * HEIGHT * CHUNK);
     for (let lz = 0; lz < CHUNK; lz++) {
@@ -188,15 +280,27 @@ export class World {
     }
 
     if (this.dimension !== "lava" && this.dimension !== "fire" && this.dimension !== "dragon") {
-      for (let lz = 2; lz < CHUNK - 2; lz++) {
-        for (let lx = 2; lx < CHUNK - 2; lx++) {
+      for (let lz = 3; lz < CHUNK - 3; lz++) {
+        for (let lx = 3; lx < CHUNK - 3; lx++) {
           const x = cx * CHUNK + lx;
           const z = cz * CHUNK + lz;
           const h = this.heightAt(x, z);
           if (h <= SEA + 1) continue;
-          const chance = this.dimension === "snow" ? 0.985 : 0.975;
-          if (rand2(x, z, this.seed + 91) < chance) continue;
-          this.plantTree(data, lx, h + 1, lz, this.dimension === "snow" ? FROSTLEAF : LEAVES);
+          const biome = this.biomeAt(x, z);
+          const r = rand2(x, z, this.seed + 91);
+          if (biome === "desert") {
+            if (r > 0.992 && data[localIndex(lx, h, lz)] === SAND) this.plantCactus(data, lx, h + 1, lz, x, z);
+            continue;
+          }
+          if (biome === "savanna") {
+            if (r > 0.988) this.plantSavannaTree(data, lx, h + 1, lz, x, z);
+            continue;
+          }
+          const snowy = this.dimension === "snow" || biome === "snow";
+          const chance = snowy ? 0.985 : 0.975;
+          if (r < chance) continue;
+          this.plantTree(data, lx, h + 1, lz, snowy ? FROSTLEAF : LEAVES);
+          if (biome === "snow") this.snowCapTree(data, lx, h + 1, lz);
         }
       }
     } else {
@@ -221,6 +325,7 @@ export class World {
     if (this.dimension === "meadow") this.plantRuins(data, cx, cz);
     if (this.dimension === "meadow") this.plantVillages(data, cx, cz);
     if (this.dimension === "fire") this.plantDragonTower(data, cx, cz);
+    if (this.dimension === "fire") this.plantFortresses(data, cx, cz);
 
     for (const [key, id] of this.edits) {
       const [x, y, z] = key.split(",").map(Number);
@@ -392,7 +497,8 @@ export class World {
   }
 
   // Flatten a column to ground height g: fill below, clear above.
-  flattenColumn(data, cx, cz, x, z, g, top = GRASS) {
+  flattenColumn(data, cx, cz, x, z, g, top = null) {
+    if (top === null) top = this.biomeTop(this.biomeAt(x, z));
     for (let y = Math.max(1, g - 4); y < g; y++) {
       const id = this.localBlock(data, cx, cz, x, y, z);
       if (id === AIR || id === WATER || id === -1) this.putLocal(data, cx, cz, x, y, z, DIRT);
@@ -521,6 +627,175 @@ export class World {
     this.putLocal(data, cx, cz, x - 2, base + 1, z - 2, CHEST);
   }
 
+
+  // Nether fortresses: only in עולם האש. One possible fortress per 6x6 chunk cell, built from dark bricks,
+  // with a central hall, corridors and bridges reaching out over the lava.
+  fortressInCell(gx, gz) {
+    if (this.dimension !== "fire") return null;
+    if (rand2(gx, gz, this.seed + 4001) < 0.3) return null;
+    const span = 6 * CHUNK;
+    const x = gx * span + 32 + Math.floor(rand2(gx, gz, this.seed + 4002) * 32);
+    const z = gz * span + 32 + Math.floor(rand2(gx, gz, this.seed + 4003) * 32);
+    const tower = this.dragonTowerSpot();
+    if (Math.hypot(x - tower.x, z - tower.z) < 40) return null;
+    const y = Math.max(30, Math.min(38, this.heightAt(x, z) + 8));
+    return { x, z, y, gx, gz };
+  }
+
+  fortressesNear(cx, cz) {
+    const out = [];
+    const span = 6 * CHUNK;
+    const gx0 = Math.floor((cx * CHUNK) / span);
+    const gz0 = Math.floor((cz * CHUNK) / span);
+    for (let gz = gz0 - 1; gz <= gz0 + 1; gz++) {
+      for (let gx = gx0 - 1; gx <= gx0 + 1; gx++) {
+        const f = this.fortressInCell(gx, gz);
+        if (f) out.push(f);
+      }
+    }
+    return out;
+  }
+
+  fortressAt(x, z, radius = 30) {
+    if (this.dimension !== "fire") return null;
+    const span = 6 * CHUNK;
+    const gx0 = Math.floor(x / span);
+    const gz0 = Math.floor(z / span);
+    for (let gz = gz0 - 1; gz <= gz0 + 1; gz++) {
+      for (let gx = gx0 - 1; gx <= gx0 + 1; gx++) {
+        const f = this.fortressInCell(gx, gz);
+        if (f && Math.hypot(f.x - x, f.z - z) <= radius) return f;
+      }
+    }
+    return null;
+  }
+
+  plantFortresses(data, cx, cz) {
+    for (const f of this.fortressesNear(cx, cz)) {
+      const x0 = cx * CHUNK, z0 = cz * CHUNK;
+      if (f.x + 32 < x0 || f.x - 32 >= x0 + CHUNK || f.z + 32 < z0 || f.z - 32 >= z0 + CHUNK) continue;
+      this.buildFortress(data, cx, cz, f);
+    }
+  }
+
+  fortPut(data, cx, cz, x, y, z, id) {
+    // fortress blocks never replace bedrock, and chests already opened stay gone
+    if (id === CHEST && this.openedGifts.has(x + "," + y + "," + z)) return;
+    this.putLocal(data, cx, cz, x, y, z, id);
+  }
+
+  fortPillar(data, cx, cz, x, z, top) {
+    for (let y = top; y >= 1; y--) {
+      const id = this.localBlock(data, cx, cz, x, y, z);
+      if (id !== AIR && id !== LAVA && id !== -1) break;
+      if (id === -1) {
+        // outside this chunk: still walk down using generated terrain height
+        if (y <= this.heightAt(x, z)) break;
+        continue;
+      }
+      this.putLocal(data, cx, cz, x, y, z, FORT_BRICK);
+    }
+  }
+
+  buildFortress(data, cx, cz, f) {
+    const B = FORT_BRICK;
+    const y0 = f.y;
+    const put = (x, y, z, id) => this.fortPut(data, cx, cz, f.x + x, y0 + y, f.z + z, id);
+    // central hall: 11x11, 6 high, with arched windows
+    for (let dz = -5; dz <= 5; dz++) {
+      for (let dx = -5; dx <= 5; dx++) {
+        put(dx, 0, dz, B);
+        put(dx, 6, dz, B);
+        const edge = Math.abs(dx) === 5 || Math.abs(dz) === 5;
+        for (let iy = 1; iy <= 5; iy++) {
+          let id = edge ? B : AIR;
+          const corner = Math.abs(dx) === 5 && Math.abs(dz) === 5;
+          if (edge && !corner && iy >= 2 && iy <= 3 && (dx + dz) % 2 === 0) id = AIR; // windows
+          put(dx, iy, dz, id);
+        }
+      }
+    }
+    // battlements on the roof
+    for (let d = -5; d <= 5; d++) {
+      for (const [x, z] of [[d, -5], [d, 5], [-5, d], [5, d]]) if ((d + 5) % 2 === 0) put(x, 7, z, B);
+    }
+    // corner pillars down to the ground
+    for (const [dx, dz] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) this.fortPillar(data, cx, cz, f.x + dx, f.z + dz, y0 - 1);
+    // treasure chest and glowing lights inside the hall
+    put(0, 1, 0, CHEST);
+    put(-3, 1, -3, GLOWSTONE);
+    put(3, 1, 3, GLOWSTONE);
+    // corridors / bridges in four directions, 3 wide, with low side walls
+    const len = 24;
+    for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (let i = 6; i <= len; i++) {
+        for (let w = -1; w <= 1; w++) {
+          const x = sx * i + (sx === 0 ? w : 0);
+          const z = sz * i + (sz === 0 ? w : 0);
+          put(x, 0, z, B);
+          for (let iy = 1; iy <= 4; iy++) put(x, iy, z, AIR);
+        }
+        for (const w of [-2, 2]) {
+          const x = sx * i + (sx === 0 ? w : 0);
+          const z = sz * i + (sz === 0 ? w : 0);
+          put(x, 0, z, B);
+          put(x, 1, z, i % 3 === 0 ? B : AIR);
+          for (let iy = 2; iy <= 4; iy++) put(x, iy, z, AIR);
+        }
+        if (i % 8 === 0) {
+          for (const w of [-2, 2]) {
+            const x = sx * i + (sx === 0 ? w : 0);
+            const z = sz * i + (sz === 0 ? w : 0);
+            this.fortPillar(data, cx, cz, f.x + x, f.z + z, y0 - 1);
+          }
+        }
+        if (i % 7 === 3) {
+          const x = sx * i + (sx === 0 ? 2 : 0);
+          const z = sz * i + (sz === 0 ? 2 : 0);
+          put(x, 2, z, FIRE);
+        }
+      }
+      // small end room with a fire and a light
+      const ex = sx * (len + 3);
+      const ez = sz * (len + 3);
+      for (let dz = -3; dz <= 3; dz++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          put(ex + dx, 0, ez + dz, B);
+          const edge = Math.abs(dx) === 3 || Math.abs(dz) === 3;
+          for (let iy = 1; iy <= 4; iy++) put(ex + dx, iy, ez + dz, edge && iy < 4 ? B : AIR);
+          put(ex + dx, 5, ez + dz, edge ? B : AIR);
+        }
+      }
+      // doorway from the bridge into the end room
+      const doorX = sx * (len + 1) + (sx === 0 ? 0 : 0);
+      const doorZ = sz * (len + 1);
+      void doorX; void doorZ;
+      for (let k = len + 1; k <= len + 2; k++) {
+        for (let w = -1; w <= 1; w++) {
+          const x = sx * k + (sx === 0 ? w : 0);
+          const z = sz * k + (sz === 0 ? w : 0);
+          put(x, 0, z, B);
+          put(x, 1, z, AIR);
+          put(x, 2, z, AIR);
+        }
+      }
+      for (let iy = 1; iy <= 3; iy++) {
+        for (let w = -1; w <= 1; w++) {
+          put(ex - sx * 3 + (sx === 0 ? w : 0), iy, ez - sz * 3 + (sz === 0 ? w : 0), AIR);
+        }
+      }
+      put(ex, 1, ez, FIRE);
+      put(ex + 2, 4, ez + 2, GLOWSTONE);
+      for (const [dx, dz] of [[-3, -3], [3, 3]]) this.fortPillar(data, cx, cz, f.x + ex + dx, f.z + ez + dz, y0 - 1);
+    }
+    // openings from the hall to each corridor
+    for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (let w = -1; w <= 1; w++) {
+        for (let iy = 1; iy <= 3; iy++) put(sx * 5 + (sx === 0 ? w : 0), iy, sz * 5 + (sz === 0 ? w : 0), AIR);
+      }
+    }
+  }
+
   // Small veins of coal (most depths) and iron (deeper down) inside the rock.
   oreAt(x, y, z, h) {
     if (y < 2 || y > h - 3) return 0;
@@ -546,9 +821,10 @@ export class World {
       if (y === 0) return BEDROCK;
       return y > h - 4 ? SKYSTONE : STONE;
     }
+    const biome = this.dimension === "meadow" ? this.biomeAt(x, z) : "plains";
     if (y > h) {
       if (y > SEA) return AIR;
-      if (this.dimension === "snow") return y === SEA ? ICE : WATER;
+      if (this.dimension === "snow" || biome === "snow") return y === SEA ? ICE : WATER;
       if (this.dimension === "lava" || this.dimension === "fire") return LAVA;
       return WATER;
     }
@@ -564,6 +840,15 @@ export class World {
     } else if (this.dimension === "lava") {
       if (y === h) return beach ? ASH : REDROCK;
       if (y > h - 3) return ASH;
+    } else if (biome === "snow") {
+      if (y === h) return beach ? ICE : SNOW;
+      if (y > h - 3) return DIRT;
+    } else if (biome === "desert") {
+      if (y >= h - 3) return SAND;
+      if (y >= h - 6) return SANDSTONE;
+    } else if (biome === "savanna") {
+      if (y === h) return beach ? SAND : DRY_GRASS;
+      if (y > h - 3) return beach ? SAND : DIRT;
     } else {
       if (y === h) return beach ? SAND : GRASS;
       if (y > h - 3) return beach ? SAND : DIRT;

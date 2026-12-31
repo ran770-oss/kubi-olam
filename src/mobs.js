@@ -1,7 +1,7 @@
 // Original blocky creatures for קובי דהן: passive animals, night monsters, and the dragon boss.
 import * as THREE from "three";
 import { AIR, HEIGHT, isSolid } from "./blocks.js";
-import { FEATHER, MEAT, WOOL, BONE, ARROW, PORK_RAW, BEEF_RAW, MUTTON_RAW, CHICKEN_RAW } from "./items.js";
+import { FEATHER, MEAT, WOOL, BONE, ARROW, PORK_RAW, BEEF_RAW, MUTTON_RAW, CHICKEN_RAW, IRON_INGOT, SHADOW_PEARL, SIREN_SHARD, COAL_ORE } from "./items.js";
 
 export const MOB_TYPES = {
   pig: { name: "חזירון", passive: true, hp: 8, w: 0.8, h: 0.9, speed: 1.4, drops: [[PORK_RAW, 1, 3]] },
@@ -11,9 +11,14 @@ export const MOB_TYPES = {
   walker: { name: "הולך הלילה", hp: 20, w: 0.6, h: 1.9, speed: 2.2, damage: 3, drops: [[MEAT, 0, 1]] },
   boomer: { name: "מתפוצץ", hp: 16, w: 0.6, h: 1.7, speed: 2.4, damage: 0, drops: [] },
   archer: { name: "קשת העצמות", hp: 16, w: 0.6, h: 1.9, speed: 2.0, damage: 2, drops: [[BONE, 1, 2], [ARROW, 0, 2]] },
-  shadow: { name: "צל גבוה", hp: 30, w: 0.6, h: 2.9, speed: 2.6, damage: 4, drops: [] },
+  shadow: { name: "צל גבוה", hp: 30, w: 0.6, h: 2.9, speed: 2.6, damage: 4, drops: [[SHADOW_PEARL, 1, 1]] },
   dragon: { name: "דרקון הסער", hp: 120, w: 4, h: 2, speed: 6, damage: 5, drops: [] },
   villager: { name: "כפרי", passive: true, friendly: true, hp: 20, w: 0.6, h: 1.9, speed: 1.1, drops: [] },
+  golem: { name: "גולם הברזל", passive: true, friendly: true, hp: 60, w: 1.3, h: 2.7, speed: 1.5, damage: 8, drops: [[IRON_INGOT, 3, 5]] },
+  ember: { name: "גחלון", hp: 14, w: 0.6, h: 1.4, speed: 2.3, damage: 3, fireproof: true, drops: [[COAL_ORE, 0, 1]] },
+  hero: { name: "הירובריין", passive: true, friendly: true, legend: true, hp: 999, w: 0.6, h: 1.9, speed: 0, drops: [] },
+  siren: { name: "רוס סירנה", hp: 26, w: 0.5, h: 3.6, speed: 2.9, damage: 4, drops: [[SIREN_SHARD, 1, 2]] },
+  trader: { name: "ג'ון טלקס", passive: true, friendly: true, hp: 20, w: 0.6, h: 1.9, speed: 1.2, drops: [] },
 };
 
 function box(w, h, d, color) {
@@ -105,6 +110,77 @@ export function makeMobMesh(type) {
     part(g, 0.14, 1.2, 0.14, 0x14101c, 0.34, 1.9, 0);
     leg(-0.13, 0, 0, 0.16, 1.3, 0x100c18);
     leg(0.13, 0, 0, 0.16, 1.3, 0x100c18);
+  } else if (type === "golem") {
+    // גולם הברזל: big iron body, long heavy arms, a single brow and a vine or two
+    const iron = 0xd8d4cc;
+    const dark = 0xb4b0a8;
+    part(g, 1.3, 1.1, 0.8, iron, 0, 1.75, 0);
+    part(g, 0.5, 0.25, 0.1, 0x6a9a3a, 0.3, 1.95, -0.41);
+    part(g, 0.2, 0.4, 0.1, 0x5a8a30, -0.4, 1.5, -0.41);
+    part(g, 0.7, 0.6, 0.7, dark, 0, 2.6, -0.05);
+    part(g, 0.16, 0.3, 0.16, dark, 0, 2.45, -0.45);
+    eyes(g, 2.68, -0.41, 0.18, 0x3a2a1a, 0.1);
+    part(g, 0.7, 0.1, 0.08, 0x6a6660, 0, 2.82, -0.41);
+    const a1 = part(g, 0.36, 1.6, 0.4, dark, -0.86, 1.45, 0);
+    const a2 = part(g, 0.36, 1.6, 0.4, dark, 0.86, 1.45, 0);
+    a1.geometry.translate(0, -0.6, 0);
+    a2.geometry.translate(0, -0.6, 0);
+    a1.position.y = 2.05;
+    a2.position.y = 2.05;
+    g.userData.arms = [a1, a2];
+    leg(-0.32, 0, 0, 0.42, 1.2, dark);
+    leg(0.32, 0, 0, 0.42, 1.2, dark);
+  } else if (type === "ember") {
+    // גחלון: a small fire creature from the fortresses
+    part(g, 0.6, 0.8, 0.45, 0xd8481a, 0, 0.75, 0);
+    part(g, 0.5, 0.45, 0.45, 0xf07820, 0, 1.35, 0);
+    part(g, 0.2, 0.35, 0.2, 0xffd060, 0, 1.72, 0);
+    eyes(g, 1.4, -0.24, 0.12, 0xfff4b0, 0.1);
+    part(g, 0.14, 0.5, 0.14, 0xf07820, -0.38, 0.85, 0);
+    part(g, 0.14, 0.5, 0.14, 0xf07820, 0.38, 0.85, 0);
+    leg(-0.15, 0, 0, 0.18, 0.35, 0x8a2a10);
+    leg(0.15, 0, 0, 0.18, 0.35, 0x8a2a10);
+  } else if (type === "hero") {
+    // הירובריין: a quiet player-shaped figure with glowing white eyes
+    part(g, 0.6, 0.72, 0.32, 0x2aa8b8, 0, 1.1, 0);
+    part(g, 0.5, 0.5, 0.5, 0xc89878, 0, 1.72, 0);
+    part(g, 0.54, 0.16, 0.54, 0x4a3020, 0, 1.98, 0);
+    part(g, 0.54, 0.3, 0.06, 0x4a3020, 0, 1.82, 0.24);
+    eyes(g, 1.74, -0.26, 0.12, 0xffffff, 0.11);
+    part(g, 0.2, 0.72, 0.3, 0x2aa8b8, -0.41, 1.1, 0);
+    part(g, 0.2, 0.72, 0.3, 0x2aa8b8, 0.41, 1.1, 0);
+    leg(-0.15, 0, 0, 0.26, 0.74, 0x3a3a8a);
+    leg(0.15, 0, 0, 0.26, 0.74, 0x3a3a8a);
+  } else if (type === "siren") {
+    // רוס סירנה: very tall and thin, with a siren-horn head
+    const skin = 0xe8e4dc;
+    part(g, 0.42, 1.3, 0.26, skin, 0, 2.25, 0);
+    part(g, 0.34, 0.34, 0.34, skin, 0, 3.08, 0);
+    // siren horn on top of the head, red with a dark rim
+    part(g, 0.3, 0.22, 0.3, 0xc8202a, 0, 3.36, 0);
+    part(g, 0.46, 0.16, 0.46, 0xe0303a, 0, 3.54, 0);
+    part(g, 0.5, 0.05, 0.5, 0x401014, 0, 3.64, 0);
+    eyes(g, 3.1, -0.18, 0.09, 0x202020, 0.07);
+    const a1 = part(g, 0.1, 1.5, 0.1, skin, -0.28, 2.1, 0);
+    const a2 = part(g, 0.1, 1.5, 0.1, skin, 0.28, 2.1, 0);
+    g.userData.arms = [a1, a2];
+    leg(-0.11, 0, 0, 0.12, 1.6, 0x3a3a44);
+    leg(0.11, 0, 0, 0.12, 1.6, 0x3a3a44);
+  } else if (type === "trader") {
+    // ג'ון טלקס: a friendly wandering traveler with a backpack and a wide hat
+    part(g, 0.6, 0.72, 0.34, 0x3f8a4a, 0, 1.08, 0);
+    part(g, 0.62, 0.12, 0.36, 0x6b4a2a, 0, 0.78, 0);
+    part(g, 0.5, 0.5, 0.5, 0xd8a878, 0, 1.68, 0);
+    part(g, 0.8, 0.08, 0.8, 0xc8a050, 0, 1.95, 0);
+    part(g, 0.46, 0.22, 0.46, 0xb89040, 0, 2.08, 0);
+    eyes(g, 1.72, -0.26, 0.12, 0x2a4a8a);
+    part(g, 0.3, 0.1, 0.06, 0x6b4a2a, 0, 1.56, -0.27);
+    part(g, 0.46, 0.6, 0.26, 0x8a5a2a, 0, 1.15, 0.3);
+    part(g, 0.5, 0.12, 0.3, 0xa8703a, 0, 1.48, 0.3);
+    part(g, 0.18, 0.7, 0.3, 0x3f8a4a, -0.4, 1.08, 0);
+    part(g, 0.18, 0.7, 0.3, 0x3f8a4a, 0.4, 1.08, 0);
+    leg(-0.15, 0, 0, 0.24, 0.72, 0x4a3a2a);
+    leg(0.15, 0, 0, 0.24, 0.72, 0x4a3a2a);
   }
   g.userData.legs = legs;
   return g;
